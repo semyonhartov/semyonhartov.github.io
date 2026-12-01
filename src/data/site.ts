@@ -55,6 +55,13 @@ export const NAV_ITEMS: NavItem[] = [
     accent: 'primary',
   },
   {
+    label: 'Календарь',
+    href: '/calendar/',
+    icon: 'calendar_month',
+    description: 'Музыкальная тема и треки на каждый день',
+    accent: 'tertiary',
+  },
+  {
     label: 'Сетап',
     href: '/setup',
     icon: 'computer',

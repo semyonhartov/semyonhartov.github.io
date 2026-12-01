@@ -25,21 +25,38 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Install dependencies
         run: npm ci
 
+      - name: Install calendar dependencies
+        run: npm ci
+        working-directory: calendar-app
+
       - name: Build
         run: npm run build
 
+      - name: Prepare calendar mount point
+        run: mkdir -p dist/calendar
+
+      - name: Build calendar
+        run: npm run build
+        working-directory: calendar-app
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+
       - name: Upload artifact
         uses: actions/configure-pages@v5
+
+      - name: Copy calendar into /calendar/
+        run: cp -a calendar-app/dist/. dist/calendar/
 
       - name: Upload pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
+
 
   deploy:
     needs: build
