@@ -14,3 +14,16 @@ npm run dev
 Set GitHub Actions repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` before deployment. The anon key is intended for the browser and only safe with the database RLS policies enabled. Never add a service-role key here.
 
 The live page is `https://semyonhartov.github.io/calendar/`. Supabase Auth redirect URLs must include `https://semyonhartov.github.io/calendar/` (and the local Vite URL if needed).
+
+## Development / checks
+
+```sh
+npm ci
+npm run dev        # http://localhost:5173/calendar/
+npm run typecheck
+npm test           # colour contrast, calendar rendering (icon/accent), URL checks
+npm run build      # tsc + vite build -> dist/
+```
+
+Source layout: `src/lib` (supabase client, API helpers, colour tokens, date utils), `src/ui` (App, Calendar, DayDialog, TrackAdder, DayEditor, AdminThemes, AuthDialog, Modal, `styles.css` design tokens).
+The backend lives in the separate private `Supabase/` folder and is deployed manually.
