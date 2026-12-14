@@ -274,3 +274,4 @@ footer { max-width: var(--container); margin: var(--s6) auto 0; padding: var(--s
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
+.track-edit { flex-basis: 100%; }

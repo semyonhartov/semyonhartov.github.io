@@ -37,7 +37,7 @@ export function AdminThemes({ onClose, onChanged, notify }: Props) {
       supabase.from('themes').select('*').order('title'),
       supabase.from('daily_days').select('theme_id'),
     ])
-    if (t.error) { setError(t.error.message); return }
+    if (t.error) { setError(`Не удалось загрузить темы: ${t.error.message}`); setLoading(false); return }
     setThemes((t.data ?? []) as Theme[])
     const counts: Record<string, number> = {}
     for (const row of d.data ?? []) if (row.theme_id) counts[row.theme_id] = (counts[row.theme_id] ?? 0) + 1

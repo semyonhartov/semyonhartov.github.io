@@ -26,7 +26,8 @@ export async function invokeFn<T>(name: string, body: unknown): Promise<T> {
     const status = (error.context as Response).status
     console.error(`[edge:${name}] HTTP ${status}`, payload)
     if (payload?.error) {
-      throw new ApiError(payload.request_id ? `${payload.error} (код ${payload.request_id})` : payload.error, payload.code, payload.request_id)
+      const diag = payload.diagnostic ? ` — ${payload.diagnostic}` : ''
+      throw new ApiError(`${payload.error}${diag}${payload.request_id ? ` (код ${payload.request_id})` : ''}`, payload.code, payload.request_id)
     }
     const hint = status === 404 ? 'Функция не найдена — задеплойте её в Supabase.' : status === 401 ? 'Требуется вход (401).' : `Сервер вернул ${status}.`
     throw new ApiError(`Функция «${name}»: ${hint}`, 'http_' + status)

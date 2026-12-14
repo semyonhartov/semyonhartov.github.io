@@ -10,6 +10,9 @@ interface Props {
   onNeedAuth: () => void
   onProfile: (nickname: string) => void
   onPublished: () => void
+  /** When set, the picked track replaces this existing track instead of creating a new one. */
+  replaceId?: string
+  onCancel?: () => void
 }
 
 function Cover({ url }: { url: string | null }) {
@@ -26,7 +29,7 @@ function TrackRow({ t, action, onClick }: { t: TrackMeta; action: string; onClic
   )
 }
 
-export function TrackAdder({ day, signedIn, profile, onNeedAuth, onProfile, onPublished }: Props) {
+export function TrackAdder({ day, signedIn, profile, onNeedAuth, onProfile, onPublished, replaceId, onCancel }: Props) {
   const [mode, setMode] = useState<'search' | 'link'>('link')
   const [query, setQuery] = useState('')
   const [url, setUrl] = useState('')
@@ -63,7 +66,9 @@ export function TrackAdder({ day, signedIn, profile, onNeedAuth, onProfile, onPu
   }
   async function publish() {
     if (!selected) return
-    const ok = await run(() => invokeFn('create-track', { day_date: day, url: selected.external_url }))
+    const ok = await run(() => replaceId
+      ? invokeFn('update-track', { track_id: replaceId, url: selected.external_url })
+      : invokeFn('create-track', { day_date: day, url: selected.external_url }))
     if (ok) { reset(); setUrl(''); setQuery(''); onPublished() }
   }
 
@@ -88,7 +93,7 @@ export function TrackAdder({ day, signedIn, profile, onNeedAuth, onProfile, onPu
   }
   return (
     <div className="card inset adder stack">
-      <Heading />
+      <Heading replacing={!!replaceId} />
       <div className="segmented" role="tablist">
         <button role="tab" aria-selected={mode === 'link'} className={mode === 'link' ? 'on' : ''} onClick={() => { setMode('link'); reset() }}>Ссылка</button>
         <button role="tab" aria-selected={mode === 'search'} className={mode === 'search' ? 'on' : ''} onClick={() => { setMode('search'); reset() }}>Поиск в Яндекс Музыке</button>
@@ -124,16 +129,19 @@ export function TrackAdder({ day, signedIn, profile, onNeedAuth, onProfile, onPu
           </div>
         </article>
       )}
-      <p className="muted small">Вы вошли как <strong>{profile.nickname}</strong></p>
+      <div className="btn-row">
+        <p className="muted small grow">Вы вошли как <strong>{profile.nickname}</strong></p>
+        {onCancel && <button className="btn ghost" onClick={onCancel}>Закрыть редактирование</button>}
+      </div>
     </div>
   )
 }
 
-function Heading() {
+function Heading({ replacing = false }: { replacing?: boolean }) {
   return (
     <div className="section-heading">
       <span className="section-icon" aria-hidden="true">♫</span>
-      <div><h3>Добавить трек</h3><p className="muted small">Вставьте ссылку или найдите композицию</p></div>
+      <div><h3>{replacing ? 'Заменить трек' : 'Добавить трек'}</h3><p className="muted small">Вставьте ссылку или найдите композицию</p></div>
     </div>
   )
 }

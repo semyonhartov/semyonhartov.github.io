@@ -31,6 +31,7 @@ export function DayDialog({ date, today, mode, isAdmin, userId, profile, onClose
   const [editorBusy, setEditorBusy] = useState(false)
   const [editorError, setEditorError] = useState('')
   const [actionError, setActionError] = useState('')
+  const [editingId, setEditingId] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     try {
@@ -106,9 +107,16 @@ export function DayDialog({ date, today, mode, isAdmin, userId, profile, onClose
                   <span className="pick-text"><strong>{t.title}</strong><small>{t.artist || '—'} · {t.nickname}</small></span>
                   <span className="track-actions">
                     <button className={`chip-btn ${t.liked ? 'on' : ''}`} onClick={() => like(t.id)} aria-pressed={t.liked} aria-label="Лайк">{t.liked ? '♥' : '♡'} {t.like_count}</button>
+                    {(userId === t.user_id || isAdmin) && <button className="chip-btn" onClick={() => setEditingId(editingId === t.id ? null : t.id)} aria-label="Изменить трек">Изменить</button>}
                     {(userId === t.user_id || isAdmin) && <button className="chip-btn danger" onClick={() => remove(t.id)} aria-label="Удалить трек">Удалить</button>}
                     <a className="chip-btn" href={t.external_url} target="_blank" rel="noopener noreferrer">Открыть ↗</a>
                   </span>
+                  {editingId === t.id && (
+                    <div className="track-edit">
+                      <TrackAdder day={date} signedIn={!!userId} profile={profile} onNeedAuth={onNeedAuth} onProfile={onProfile} replaceId={t.id}
+                        onCancel={() => setEditingId(null)} onPublished={() => { setEditingId(null); notify('Трек изменён'); void reloadTracks() }} />
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
