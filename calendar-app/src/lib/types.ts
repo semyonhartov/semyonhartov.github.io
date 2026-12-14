@@ -1,4 +1,5 @@
 export type ThemeMode = 'light' | 'dark'
+export type EntryKind = 'track' | 'album'
 
 export interface CalendarDay {
   day_date: string
@@ -8,15 +9,30 @@ export interface CalendarDay {
   accent_color: string | null
 }
 
+export interface AlbumTrackSummary {
+  title: string
+  artist: string | null
+  external_url: string
+}
+
 export interface Track {
   id: string
+  kind?: EntryKind
   user_id: string | null
   title: string
   artist: string | null
   external_url: string
   cover_url: string | null
   source: string
+  album_id?: string | null
+  release_date?: string | null
+  track_count?: number | null
+  album_tracks?: AlbumTrackSummary[] | null
   nickname: string
+  is_delegated?: boolean
+  requested_by_nickname?: string | null
+  submitted_by_nickname?: string | null
+  created_at?: string
   like_count: number
   liked: boolean
 }
@@ -34,13 +50,19 @@ export interface TrackMeta {
   artist: string | null
   cover_url: string | null
 }
+
 export interface AlbumMeta {
+  album_id: string
   title: string
   artist: string | null
   cover_url: string | null
+  release_date: string | null
+  track_count: number
   external_url: string
   tracks: TrackMeta[]
+  album_tracks?: AlbumTrackSummary[]
 }
+
 export type ResolvedLink = { kind: 'track'; track: TrackMeta } | { kind: 'album'; album: AlbumMeta }
 
 export interface Theme {

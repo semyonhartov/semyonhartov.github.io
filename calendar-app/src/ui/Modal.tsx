@@ -1,4 +1,4 @@
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 
 interface Props {
   label: string
@@ -10,26 +10,67 @@ interface Props {
   size?: 'narrow' | 'wide'
 }
 
-/** Accessible dialog: Esc to close, backdrop click, focus trap-lite, scroll lock; bottom sheet on mobile. */
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/** Accessible dialog: Esc to close, backdrop click, focus restoration, scroll lock, smooth open/close transitions. */
 export function Modal({ label, onClose, children, className = '', style, size = 'wide' }: Props) {
   const ref = useRef<HTMLElement>(null)
+  const [closing, setClosing] = useState(false)
+  const closedRef = useRef(false)
+  const timerRef = useRef<number | null>(null)
+
+  const requestClose = useCallback(() => {
+    if (closedRef.current) return
+    closedRef.current = true
+    if (prefersReducedMotion()) {
+      onClose()
+      return
+    }
+    setClosing(true)
+    timerRef.current = window.setTimeout(() => onClose(), 165)
+  }, [onClose])
+
   useEffect(() => {
     const prevFocus = document.activeElement as HTMLElement | null
     const prevOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     ref.current?.focus()
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }
-    document.addEventListener('keydown', onKey)
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        requestClose()
+      }
+    }
+    document.addEventListener('keydown', onKey, false)
     return () => {
-      document.removeEventListener('keydown', onKey)
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+      document.removeEventListener('keydown', onKey, false)
       document.body.style.overflow = prevOverflow
       prevFocus?.focus?.()
     }
-  }, [onClose])
+  }, [requestClose])
+
   return (
-    <div className="scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
-      <section ref={ref} tabIndex={-1} className={`modal modal-${size} themed ${className}`} style={style} role="dialog" aria-modal="true" aria-label={label}>
-        <button type="button" className="icon-btn close-btn" onClick={onClose} aria-label="Закрыть">×</button>
+    <div
+      className={`scrim ${closing ? 'is-closing' : ''}`}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose() }}
+    >
+      <section
+        ref={ref}
+        tabIndex={-1}
+        className={`modal modal-${size} themed ${closing ? 'is-closing' : ''} ${className}`}
+        style={style}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+      >
+        <div className="modal-topbar">
+          <span className="modal-topbar-label">{label}</span>
+          <button type="button" className="icon-btn close-btn" onClick={requestClose} aria-label="Закрыть">×</button>
+        </div>
         {children}
       </section>
     </div>

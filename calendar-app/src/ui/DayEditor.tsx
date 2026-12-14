@@ -1,4 +1,5 @@
 import { isHex } from '../lib/color'
+import { Collapsible } from './Collapsible'
 
 export interface DayDraft { title: string; description: string; icon: string; color: string }
 
@@ -18,8 +19,7 @@ interface Props {
 export function DayEditor({ draft, fallbackColor, busy, error, onChange, onSave, onRandomTheme }: Props) {
   const set = (patch: Partial<DayDraft>) => onChange({ ...draft, ...patch })
   return (
-    <details className="card inset editor">
-      <summary>Редактор дня <span className="chip">admin</span></summary>
+    <Collapsible title="Редактор дня" subtitle="Тема, иконка и цвет акцента" badge="admin" icon="✦" className="editor">
       <form className="stack" onSubmit={(e) => { e.preventDefault(); onSave() }}>
         <label className="field"><span>Тема</span>
           <input value={draft.title} maxLength={120} required onChange={(e) => set({ title: e.target.value })} /></label>
@@ -50,6 +50,6 @@ export function DayEditor({ draft, fallbackColor, busy, error, onChange, onSave,
           <button type="button" className="btn" disabled={busy} onClick={onRandomTheme}>Случайная тема</button>
         </div>
       </form>
-    </details>
+    </Collapsible>
   )
 }

@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { accentStyle, seasonAccent } from '../lib/color'
 import { errorMessage, rpc } from '../lib/api'
-import { formatLongDate } from '../lib/date'
 import { configured } from '../lib/supabase'
-import type { CalendarDay, DayDetail, Profile, ThemeMode } from '../lib/types'
+import type { CalendarDay, DayDetail, Profile, ThemeMode, Track } from '../lib/types'
+import { Collapsible } from './Collapsible'
+import { CoverLightbox } from './CoverLightbox'
 import { DayEditor, type DayDraft } from './DayEditor'
+import { DayShareCard } from './DayShareCard'
 import { Modal } from './Modal'
 import { TrackAdder } from './TrackAdder'
+import { TrackFeed } from './TrackFeed'
 
 interface Props {
   date: string
@@ -22,107 +25,267 @@ interface Props {
   notify: (message: string) => void
 }
 
-const toDraft = (d: DayDetail | null): DayDraft => ({ title: d?.theme_title ?? '', description: d?.theme_description ?? '', icon: d?.special_icon ?? '', color: d?.accent_color ?? '' })
+const toDraft = (d: DayDetail | null): DayDraft => ({
+  title: d?.theme_title ?? '',
+  description: d?.theme_description ?? '',
+  icon: d?.special_icon ?? '',
+  color: d?.accent_color ?? '',
+})
 
-export function DayDialog({ date, today, mode, isAdmin, userId, profile, onClose, onNeedAuth, onProfile, onDayChanged, notify }: Props) {
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+export function DayDialog({
+  date,
+  today,
+  mode,
+  isAdmin,
+  userId,
+  profile,
+  onClose,
+  onNeedAuth,
+  onProfile,
+  onDayChanged,
+  notify,
+}: Props) {
   const [day, setDay] = useState<DayDetail | null>(null)
+  const [loading, setLoading] = useState(() => configured)
   const [loadError, setLoadError] = useState('')
   const [draft, setDraft] = useState<DayDraft>(toDraft(null))
   const [editorBusy, setEditorBusy] = useState(false)
   const [editorError, setEditorError] = useState('')
   const [actionError, setActionError] = useState('')
+  const [adderOpen, setAdderOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
+  const [removingId, setRemovingId] = useState<string | null>(null)
+  const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set())
+  const [lightbox, setLightbox] = useState<{ url: string; title: string; artist: string | null } | null>(null)
 
   const load = useCallback(async () => {
+    setLoading(true)
     try {
       const data = await rpc<DayDetail>('get_day', { p_day_date: date })
-      setDay(data); setDraft(toDraft(data)); setLoadError('')
-    } catch (e) { setDay(null); setLoadError(errorMessage(e)) }
-  }, [date])
-  const reloadTracks = useCallback(async () => {
-    try { const data = await rpc<DayDetail>('get_day', { p_day_date: date }); setDay((prev) => prev ? { ...prev, tracks: data.tracks } : data) } catch (e) { setActionError(errorMessage(e)) }
+      setDay(data)
+      setDraft(toDraft(data))
+      setLoadError('')
+    } catch (e) {
+      setDay(null)
+      setLoadError(errorMessage(e))
+    } finally {
+      setLoading(false)
+    }
   }, [date])
 
-  useEffect(() => { setDay(null); setLoadError(''); if (configured) void load() }, [load, userId])
+  const reloadTracks = useCallback(async () => {
+    try {
+      const data = await rpc<DayDetail>('get_day', { p_day_date: date })
+      setDay((prev) => (prev ? { ...prev, tracks: data.tracks } : data))
+    } catch (e) {
+      setActionError(errorMessage(e))
+    }
+  }, [date])
+
+  useEffect(() => {
+    setDay(null)
+    setLoadError('')
+    setActionError('')
+    setAdderOpen(false)
+    setEditingId(null)
+    setFreshIds(new Set())
+    if (configured) void load()
+    else setLoading(false)
+  }, [load, userId])
 
   async function saveDay() {
     setEditorBusy(true); setEditorError('')
     try {
-      await rpc('admin_save_day', { p_day_date: date, p_title: draft.title.trim() || 'Особый день', p_description: draft.description.trim() || null, p_icon: draft.icon.trim() || null, p_color: draft.color || null })
+      await rpc('admin_save_day', {
+        p_day_date: date,
+        p_title: draft.title.trim() || 'Особый день',
+        p_description: draft.description.trim() || null,
+        p_icon: draft.icon.trim() || null,
+        p_color: draft.color || null,
+      })
       const fresh = await rpc<DayDetail>('get_day', { p_day_date: date })
-      setDay(fresh); setDraft(toDraft(fresh))
-      onDayChanged(fresh) // updates the calendar cell immediately (icon + accent)
+      setDay(fresh)
+      setDraft(toDraft(fresh))
+      onDayChanged(fresh)
       notify('День сохранён')
-    } catch (e) { setEditorError(errorMessage(e)) } finally { setEditorBusy(false) }
+    } catch (e) {
+      setEditorError(errorMessage(e))
+    } finally {
+      setEditorBusy(false)
+    }
   }
+
   async function randomTheme() {
     setEditorBusy(true); setEditorError('')
     try {
       await rpc('admin_fill_dates', { p_dates: [date] })
       const fresh = await rpc<DayDetail>('get_day', { p_day_date: date })
-      setDay(fresh); setDraft(toDraft(fresh)); onDayChanged(fresh)
-    } catch (e) { setEditorError(errorMessage(e)) } finally { setEditorBusy(false) }
-  }
-  async function like(id: string) {
-    if (!userId) { onNeedAuth(); return }
-    try { await rpc('toggle_track_like', { p_track_id: id }); await reloadTracks() } catch (e) { setActionError(errorMessage(e)) }
-  }
-  async function remove(id: string) {
-    if (!window.confirm('Удалить этот трек?')) return
-    try { await rpc('delete_track', { p_track_id: id }); await reloadTracks() } catch (e) { setActionError(errorMessage(e)) }
+      setDay(fresh)
+      setDraft(toDraft(fresh))
+      onDayChanged(fresh)
+    } catch (e) {
+      setEditorError(errorMessage(e))
+    } finally {
+      setEditorBusy(false)
+    }
   }
 
-  // Live preview: while an admin edits, the popup uses the draft colour; otherwise the saved one.
+  async function like(id: string) {
+    if (!userId) { onNeedAuth(); return }
+    setActionError('')
+    try {
+      await rpc('toggle_track_like', { p_track_id: id })
+      await reloadTracks()
+    } catch (e) {
+      setActionError(errorMessage(e))
+    }
+  }
+
+  async function remove(entry: Track) {
+    const label = entry.kind === 'album' ? 'Удалить этот альбом?' : 'Удалить этот трек?'
+    if (!window.confirm(label)) return
+    setActionError('')
+    try {
+      await rpc('delete_track', { p_track_id: entry.id })
+      if (!prefersReducedMotion()) {
+        setRemovingId(entry.id)
+        await new Promise((r) => window.setTimeout(r, 170))
+      }
+      setRemovingId(null)
+      setDay((prev) => (prev ? { ...prev, tracks: prev.tracks.filter((x) => x.id !== entry.id) } : prev))
+      await reloadTracks()
+      notify(entry.kind === 'album' ? 'Альбом удалён' : 'Трек удалён')
+    } catch (e) {
+      setRemovingId(null)
+      setActionError(errorMessage(e))
+    }
+  }
+
+  // Live preview: while an admin edits, the popup and shareable header use the draft values; otherwise the saved ones.
   const accent = isAdmin && day ? draft.color : day?.accent_color
   const fallback = seasonAccent(date)
   const style = accentStyle(accent, mode, fallback) as CSSProperties
 
-  return (
-    <Modal label="Тема дня" onClose={onClose} className="day-panel" style={style}>
-      <p className="eyebrow">{formatLongDate(date)}</p>
-      {day?.theme_title ? (
-        <>
-          <h2 className="modal-title">{day.special_icon && <span className="title-icon">{day.special_icon}</span>}{isAdmin ? draft.title || day.theme_title : day.theme_title}</h2>
-          {(isAdmin ? draft.description : day.theme_description) && <p className="lead">{isAdmin ? draft.description : day.theme_description}</p>}
-        </>
-      ) : (
-        <>
-          <h2 className="modal-title">{loadError ? 'День недоступен' : date > today && !isAdmin ? 'Этот день ещё закрыт' : 'Загрузка…'}</h2>
-          <p className="lead">{loadError || (configured ? '' : 'Подключите Supabase для просмотра публикаций.')}</p>
-        </>
-      )}
+  const displayTitle = day
+    ? (isAdmin ? (draft.title || day.theme_title) : day.theme_title)
+    : null
+  const displayDesc = day
+    ? (isAdmin ? (draft.description || null) : day.theme_description)
+    : null
+  const displayIcon = day
+    ? (isAdmin ? (draft.icon || null) : day.special_icon)
+    : null
 
-      {day && (
-        <>
-          <TrackAdder day={date} signedIn={!!userId} profile={profile} onNeedAuth={onNeedAuth} onProfile={onProfile}
-            onPublished={() => { notify('Трек опубликован'); void reloadTracks() }} />
-          {isAdmin && <DayEditor draft={draft} fallbackColor={fallback} busy={editorBusy} error={editorError} onChange={setDraft} onSave={saveDay} onRandomTheme={randomTheme} />}
-          <h3 className="list-title">Публикации <span className="count">{day.tracks.length}</span></h3>
-          {actionError && <p className="alert" role="alert">{actionError}</p>}
-          {day.tracks.length ? (
-            <ul className="tracks">
-              {day.tracks.map((t) => (
-                <li className="track" key={t.id}>
-                  {t.cover_url ? <img className="cover" src={t.cover_url} alt="" loading="lazy" referrerPolicy="no-referrer" /> : <span className="cover cover-empty" aria-hidden="true">♫</span>}
-                  <span className="pick-text"><strong>{t.title}</strong><small>{t.artist || '—'} · {t.nickname}</small></span>
-                  <span className="track-actions">
-                    <button className={`chip-btn ${t.liked ? 'on' : ''}`} onClick={() => like(t.id)} aria-pressed={t.liked} aria-label="Лайк">{t.liked ? '♥' : '♡'} {t.like_count}</button>
-                    {(userId === t.user_id || isAdmin) && <button className="chip-btn" onClick={() => setEditingId(editingId === t.id ? null : t.id)} aria-label="Изменить трек">Изменить</button>}
-                    {(userId === t.user_id || isAdmin) && <button className="chip-btn danger" onClick={() => remove(t.id)} aria-label="Удалить трек">Удалить</button>}
-                    <a className="chip-btn" href={t.external_url} target="_blank" rel="noopener noreferrer">Открыть ↗</a>
-                  </span>
-                  {editingId === t.id && (
-                    <div className="track-edit">
-                      <TrackAdder day={date} signedIn={!!userId} profile={profile} onNeedAuth={onNeedAuth} onProfile={onProfile} replaceId={t.id}
-                        onCancel={() => setEditingId(null)} onPublished={() => { setEditingId(null); notify('Трек изменён'); void reloadTracks() }} />
-                    </div>
+  return (
+    <>
+      <Modal label="Карточка дня" onClose={onClose} className="day-panel" style={style}>
+        <div className="day-content-stage" key={date}>
+          <DayShareCard
+            date={date}
+            title={displayTitle}
+            description={displayDesc}
+            icon={displayIcon}
+            accentColor={accent}
+            mode={mode}
+            loading={loading && !day && !loadError}
+            error={loadError || (configured ? '' : 'Подключите Supabase для просмотра публикаций.')}
+            closedFuture={date > today && !isAdmin}
+            onNotify={notify}
+          />
+
+          {day && (
+            <div className="day-sections">
+              <Collapsible
+                title="Добавить трек или альбом"
+                subtitle="По ссылке или через поиск в Яндекс Музыке"
+                icon="♫"
+                open={adderOpen}
+                onToggle={setAdderOpen}
+              >
+                <TrackAdder
+                  day={date}
+                  signedIn={!!userId}
+                  isAdmin={isAdmin}
+                  profile={profile}
+                  onNeedAuth={onNeedAuth}
+                  onProfile={onProfile}
+                  embedded
+                  onPublished={({ id, kind }) => {
+                    if (id) setFreshIds((prev) => new Set(prev).add(id))
+                    setAdderOpen(false)
+                    notify(kind === 'album' ? 'Альбом опубликован' : 'Трек опубликован')
+                    void reloadTracks()
+                  }}
+                />
+              </Collapsible>
+
+              {isAdmin && (
+                <DayEditor
+                  draft={draft}
+                  fallbackColor={fallback}
+                  busy={editorBusy}
+                  error={editorError}
+                  onChange={setDraft}
+                  onSave={saveDay}
+                  onRandomTheme={randomTheme}
+                />
+              )}
+
+              <div className="feed-section">
+                <h3 className="list-title">Публикации <span className="count">{day.tracks.length}</span></h3>
+                {actionError && <p className="alert" role="alert">{actionError}</p>}
+                <TrackFeed
+                  tracks={day.tracks}
+                  userId={userId}
+                  isAdmin={isAdmin}
+                  editingId={editingId}
+                  removingId={removingId}
+                  freshIds={freshIds}
+                  onLike={(id) => void like(id)}
+                  onToggleEdit={setEditingId}
+                  onRemove={(entry) => void remove(entry)}
+                  onOpenCover={(entry) => {
+                    if (entry.cover_url) {
+                      setLightbox({ url: entry.cover_url, title: entry.title, artist: entry.artist })
+                    }
+                  }}
+                  renderEditor={(entry) => (
+                    <TrackAdder
+                      day={date}
+                      signedIn={!!userId}
+                      isAdmin={isAdmin}
+                      profile={profile}
+                      onNeedAuth={onNeedAuth}
+                      onProfile={onProfile}
+                      replaceId={entry.id}
+                      onCancel={() => setEditingId(null)}
+                      onPublished={({ kind }) => {
+                        setEditingId(null)
+                        notify(kind === 'album' ? 'Альбом обновлён' : 'Трек изменён')
+                        void reloadTracks()
+                      }}
+                    />
                   )}
-                </li>
-              ))}
-            </ul>
-          ) : <p className="muted">Пока никто не добавил трек.</p>}
-        </>
+                />
+              </div>
+            </div>
+          )}
+        </div>
+      </Modal>
+
+      {lightbox && (
+        <CoverLightbox
+          url={lightbox.url}
+          title={lightbox.title}
+          artist={lightbox.artist}
+          onClose={() => setLightbox(null)}
+        />
       )}
-    </Modal>
+    </>
   )
 }
