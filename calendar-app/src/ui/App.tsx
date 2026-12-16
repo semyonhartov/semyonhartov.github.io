@@ -9,6 +9,7 @@ import { AdminThemes } from './AdminThemes'
 import { AuthDialog } from './AuthDialog'
 import { Calendar } from './Calendar'
 import { DayDialog } from './DayDialog'
+import { IconMoon, IconSun } from './Icons'
 
 function initialMode(): ThemeMode {
   const saved = localStorage.getItem('trackadvent-theme')
@@ -140,11 +141,22 @@ export default function App() {
   return (
     <main className="app themed" data-theme={mode} style={style}>
       <header className="topbar">
-        <a className="wordmark" href="/" aria-label="На главный сайт"><span className="mark">t.</span><span>trackadvent</span></a>
+        <a className="wordmark" href="/" aria-label="На главный сайт">
+          <span className="mark">t.</span>
+          <span className="wordmark-text">trackadvent</span>
+        </a>
         <div className="top-actions">
           <a className="btn ghost hide-sm" href="/">На основной сайт</a>
-          {isAdmin && <button className="btn" onClick={() => setAdminOpen(true)}>Темы</button>}
-          <button className="icon-btn" onClick={toggleMode} aria-label={mode === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}>{mode === 'dark' ? '☀' : '☾'}</button>
+          {isAdmin && <button type="button" className="btn" onClick={() => setAdminOpen(true)}>Темы</button>}
+          <button
+            type="button"
+            className="icon-btn"
+            onClick={toggleMode}
+            title={mode === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
+            aria-label={mode === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
+          >
+            {mode === 'dark' ? <IconSun size={17} /> : <IconMoon size={17} />}
+          </button>
 
           {session && (
             profileLoading ? (
@@ -159,21 +171,21 @@ export default function App() {
               </span>
             ) : (
               <span className="user-pill is-unset" aria-live="polite" title="Выберите никнейм при добавлении трека">
-                <span className="user-nick">Без никнейма</span>
+                <span className="user-nick">Без ника</span>
               </span>
             )
           )}
 
           {!authLoading && (
             session
-              ? <button className="btn" onClick={() => supabase?.auth.signOut()}>Выйти</button>
-              : <button className="btn" onClick={() => setAuthOpen(true)}>Войти</button>
+              ? <button type="button" className="btn" onClick={() => supabase?.auth.signOut()}>Выйти</button>
+              : <button type="button" className="btn" onClick={() => setAuthOpen(true)}>Войти</button>
           )}
         </div>
       </header>
 
       <section className="intro">
-        <div>
+        <div className="intro-copy">
           <p className="eyebrow">Одна тема. Один новый трек.</p>
           <h1>Музыка каждого<br /><em>декабрьского дня.</em></h1>
           <p className="lead">Случайная тема для вашего плейлиста каждый день</p>

@@ -1,8 +1,43 @@
-import { useState, type ReactNode } from 'react'
-import { formatReleaseDate, formatTrackCount, groupTracksByAuthor, isDelegatedTrack } from '../lib/tracks'
-import type { Track } from '../lib/types'
+import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { errorMessage } from '../lib/api'
+import { isHex, seasonAccent } from '../lib/color'
+import { formatLongDate } from '../lib/date'
+import { downloadShareElementPng } from '../lib/sharePng'
+import {
+  formatReleaseDate,
+  formatTrackCount,
+  groupTracksByAuthor,
+  isDelegatedTrack,
+  moveArrayItem,
+  safeFilenameSlug,
+  type TrackGroup,
+} from '../lib/tracks'
+import type { ThemeMode, Track } from '../lib/types'
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconCheck,
+  IconChevronDown,
+  IconClose,
+  IconDisc,
+  IconDownload,
+  IconEdit,
+  IconExternal,
+  IconGrip,
+  IconHeart,
+  IconListMusic,
+  IconMusic,
+  IconReorder,
+  IconSparkle,
+  IconTrash,
+  IconZoom,
+} from './Icons'
 
 interface Props {
+  date: string
+  dayTitle?: string | null
+  accentColor?: string | null
+  mode?: ThemeMode
   tracks: Track[]
   userId: string | null
   isAdmin: boolean
@@ -13,10 +48,16 @@ interface Props {
   onToggleEdit: (id: string | null) => void
   onRemove: (entry: Track) => void
   onOpenCover: (entry: Track) => void
+  onSaveOrder?: (groupKey: string, orderedIds: string[]) => Promise<void>
+  onNotify?: (message: string) => void
   renderEditor?: (entry: Track) => ReactNode
 }
 
 export function TrackFeed({
+  date = '2026-12-14',
+  dayTitle = null,
+  accentColor = null,
+  mode = 'light',
   tracks,
   userId,
   isAdmin,
@@ -27,172 +68,459 @@ export function TrackFeed({
   onToggleEdit,
   onRemove,
   onOpenCover,
+  onSaveOrder,
+  onNotify,
   renderEditor,
 }: Props) {
   const [expandedAlbums, setExpandedAlbums] = useState<Record<string, boolean>>({})
+  const [exportingGroup, setExportingGroup] = useState<string | null>(null)
+
+  // Reorder state (scoped to a single author group at a time)
+  const [reorderGroupKey, setReorderGroupKey] = useState<string | null>(null)
+  const [draftOrder, setDraftOrder] = useState<string[]>([])
+  const [draggingId, setDraggingId] = useState<string | null>(null)
+  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
+  const [savingOrder, setSavingOrder] = useState(false)
+
+  const groupRefs = useRef<Record<string, HTMLElement | null>>({})
+  const listRefs = useRef<Record<string, HTMLUListElement | null>>({})
 
   if (!tracks.length) {
     return <p className="muted empty-feed">Пока никто не добавил музыку в этот день.</p>
   }
 
   const groups = groupTracksByAuthor(tracks)
+  const resolvedAccent = isHex(accentColor) ? accentColor : seasonAccent(date)
+
+  function canManageGroup(group: TrackGroup): boolean {
+    if (isAdmin) return true
+    if (group.isDelegated) return false
+    return Boolean(userId && group.userId && userId === group.userId)
+  }
+
+  function startReorder(group: TrackGroup) {
+    onToggleEdit(null)
+    setReorderGroupKey(group.key)
+    const ids = group.entries.map((e) => e.id)
+    setDraftOrder(ids)
+    setSelectedOrderId(ids[0] ?? null)
+    setDraggingId(null)
+  }
+
+  function cancelReorder() {
+    setReorderGroupKey(null)
+    setDraftOrder([])
+    setDraggingId(null)
+    setSelectedOrderId(null)
+  }
+
+  function moveByDelta(id: string, delta: number) {
+    setDraftOrder((prev) => {
+      const idx = prev.indexOf(id)
+      if (idx === -1) return prev
+      const target = idx + delta
+      if (target < 0 || target >= prev.length) return prev
+      return moveArrayItem(prev, idx, target)
+    })
+    setSelectedOrderId(id)
+  }
+
+  async function commitReorder(groupKey: string) {
+    if (!onSaveOrder || savingOrder || !draftOrder.length) {
+      cancelReorder()
+      return
+    }
+    setSavingOrder(true)
+    try {
+      await onSaveOrder(groupKey, draftOrder)
+      cancelReorder()
+    } finally {
+      setSavingOrder(false)
+    }
+  }
+
+  function onHandlePointerDown(e: PointerEvent<HTMLButtonElement>, groupKey: string, id: string) {
+    if (savingOrder || reorderGroupKey !== groupKey) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    e.preventDefault()
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setDraggingId(id)
+    setSelectedOrderId(id)
+  }
+
+  function onHandlePointerMove(e: PointerEvent<HTMLButtonElement>, groupKey: string, id: string) {
+    if (draggingId !== id || reorderGroupKey !== groupKey) return
+    const listEl = listRefs.current[groupKey]
+    if (!listEl) return
+
+    const rows = Array.from(listEl.querySelectorAll<HTMLLIElement>('li[data-entry-id]'))
+    if (rows.length < 2) return
+
+    const y = e.clientY
+    let targetIndex = rows.length - 1
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i].getBoundingClientRect()
+      const mid = r.top + r.height / 2
+      if (y < mid) {
+        targetIndex = i
+        break
+      }
+    }
+
+    setDraftOrder((prev) => {
+      const fromIndex = prev.indexOf(id)
+      if (fromIndex === -1 || fromIndex === targetIndex) return prev
+      return moveArrayItem(prev, fromIndex, targetIndex)
+    })
+  }
+
+  function onHandlePointerEnd(e: PointerEvent<HTMLButtonElement>, id: string) {
+    if (draggingId === id) {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        try { e.currentTarget.releasePointerCapture(e.pointerId) } catch { /* ignore */ }
+      }
+      setDraggingId(null)
+    }
+  }
+
+  function onHandleKeyDown(e: KeyboardEvent<HTMLButtonElement>, id: string) {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault()
+      moveByDelta(id, -1)
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      moveByDelta(id, 1)
+    }
+  }
+
+  async function exportGroupPng(group: TrackGroup) {
+    const el = groupRefs.current[group.key]
+    if (!el || exportingGroup) return
+    setExportingGroup(group.key)
+    try {
+      const dateLabel = formatLongDate(date)
+      const footerLeft = dayTitle ? `${dateLabel} · ${dayTitle}` : dateLabel
+      await downloadShareElementPng(
+        el,
+        `trackadvent-${date}-${safeFilenameSlug(group.nickname)}.png`,
+        { footerLeft, footerRight: 't. trackadvent', topStripe: true },
+      )
+      onNotify?.(`Подборка ${group.nickname} сохранена в PNG`)
+    } catch (e) {
+      onNotify?.(errorMessage(e, 'Не удалось экспортировать подборку в PNG'))
+    } finally {
+      setExportingGroup(null)
+    }
+  }
 
   return (
     <div className="author-groups">
-      {groups.map((group) => (
-        <section className="author-group" key={group.key} aria-label={`Публикации пользователя ${group.nickname}`}>
-          <header className="author-header">
-            <span className="author-avatar" aria-hidden="true">
-              {group.nickname.replace(/^@/, '').slice(0, 1).toUpperCase() || '♫'}
-            </span>
-            <strong className="author-name">{group.nickname}</strong>
-            {group.isDelegated && (
-              <span
-                className="delegated-badge"
-                title={
-                  group.submittedByNickname
-                    ? `Добавлено администратором (${group.submittedByNickname}) от имени ${group.nickname}`
-                    : `Добавлено администратором от имени ${group.nickname}`
-                }
-                aria-label="Добавлено администратором по заявке другого пользователя"
-              >
-                <span aria-hidden="true">✦</span>
-                <span>по заявке</span>
-              </span>
-            )}
-          </header>
+      {groups.map((group) => {
+        const isReordering = reorderGroupKey === group.key
+        const manageable = canManageGroup(group)
+        const canReorder = manageable && group.entries.length >= 2 && Boolean(onSaveOrder)
+        const entryById = new Map(group.entries.map((e) => [e.id, e]))
+        const orderedEntries = isReordering
+          ? draftOrder.map((id) => entryById.get(id)).filter((x): x is Track => Boolean(x))
+          : group.entries
 
-          <ul className="tracks">
-            {group.entries.map((t) => {
-              const isAlbum = t.kind === 'album'
-              const delegated = isDelegatedTrack(t)
-              const canManage = isAdmin || (!delegated && Boolean(userId) && userId === t.user_id)
-              const albumCount = isAlbum ? formatTrackCount(t.track_count ?? t.album_tracks?.length) : null
-              const releaseLabel = isAlbum ? formatReleaseDate(t.release_date) : null
-              const metaParts = [
-                t.artist || 'Исполнитель не указан',
-                releaseLabel,
-                albumCount,
-              ].filter(Boolean)
-              const hasTracklist = isAlbum && Array.isArray(t.album_tracks) && t.album_tracks.length > 0
-              const tracklistOpen = Boolean(expandedAlbums[t.id])
-              const isFresh = Boolean(freshIds?.has(t.id))
-              const isRemoving = removingId === t.id
+        return (
+          <section
+            ref={(node) => { groupRefs.current[group.key] = node }}
+            className={`author-group themed ${isReordering ? 'is-reordering' : ''}`}
+            key={group.key}
+            data-group-card="true"
+            data-accent={resolvedAccent}
+            data-mode={mode}
+            aria-label={`Публикации пользователя ${group.nickname}`}
+          >
+            <header className="author-header">
+              <div className="author-identity">
+                <span className="author-avatar" aria-hidden="true">
+                  {group.nickname.replace(/^@/, '').slice(0, 1).toUpperCase() || 'T'}
+                </span>
+                <strong className="author-name">{group.nickname}</strong>
+                {group.isDelegated && (
+                  <span
+                    className="delegated-badge"
+                    title={
+                      group.submittedByNickname
+                        ? `Добавлено администратором (${group.submittedByNickname}) от имени ${group.nickname}`
+                        : `Добавлено администратором от имени ${group.nickname}`
+                    }
+                    aria-label="Добавлено администратором по заявке другого пользователя"
+                  >
+                    <IconSparkle size={11} />
+                    <span>по заявке</span>
+                  </span>
+                )}
+              </div>
 
-              return (
-                <li
-                  className={[
-                    'track',
-                    isAlbum && 'is-album',
-                    isFresh && 'is-fresh',
-                    isRemoving && 'is-removing',
-                  ].filter(Boolean).join(' ')}
-                  key={t.id}
-                >
-                  {t.cover_url ? (
+              <div className="author-header-actions" data-export-ignore="true">
+                {isReordering ? (
+                  <>
                     <button
                       type="button"
-                      className={['cover-btn', isAlbum && 'is-album'].filter(Boolean).join(' ')}
-                      onClick={() => onOpenCover(t)}
-                      aria-label={`Показать обложку «${t.title}» на весь экран`}
+                      className="chip-btn reorder-save-btn"
+                      onClick={() => void commitReorder(group.key)}
+                      disabled={savingOrder}
+                      title="Сохранить порядок треков"
+                      aria-label="Сохранить порядок треков"
                     >
-                      <img className="cover" src={t.cover_url} alt="" loading="lazy" referrerPolicy="no-referrer" />
-                      <span className="cover-zoom" aria-hidden="true">⤢</span>
+                      <IconCheck size={14} />
+                      <span>{savingOrder ? 'Сохраняем…' : 'Сохранить'}</span>
                     </button>
-                  ) : (
-                    <span className={['cover', 'cover-empty', isAlbum && 'is-album'].filter(Boolean).join(' ')} aria-hidden="true">
-                      {isAlbum ? '💿' : '♫'}
-                    </span>
-                  )}
+                    <button
+                      type="button"
+                      className="action-icon-btn"
+                      onClick={cancelReorder}
+                      disabled={savingOrder}
+                      title="Отменить изменение порядка"
+                      aria-label="Отменить изменение порядка"
+                    >
+                      <IconClose size={15} />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {canReorder && (
+                      <button
+                        type="button"
+                        className="action-icon-btn"
+                        onClick={() => startReorder(group)}
+                        title="Изменить порядок треков"
+                        aria-label={`Изменить порядок треков (${group.nickname})`}
+                      >
+                        <IconReorder size={15} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="action-icon-btn"
+                      onClick={() => void exportGroupPng(group)}
+                      disabled={exportingGroup === group.key}
+                      title={`Скачать подборку ${group.nickname} в PNG`}
+                      aria-label={`Скачать подборку ${group.nickname} в PNG`}
+                    >
+                      <IconDownload size={15} />
+                    </button>
+                  </>
+                )}
+              </div>
+            </header>
 
-                  <div className="pick-text">
-                    {isAlbum && (
-                      <span className="entry-badges">
-                        <span className="entry-kind-badge">Альбом</span>
+            <ul
+              ref={(node) => { listRefs.current[group.key] = node }}
+              className="tracks"
+            >
+              {orderedEntries.map((t, index) => {
+                const isAlbum = t.kind === 'album'
+                const delegated = isDelegatedTrack(t)
+                const canManage = isAdmin || (!delegated && Boolean(userId) && userId === t.user_id)
+                const albumCount = isAlbum ? formatTrackCount(t.track_count ?? t.album_tracks?.length) : null
+                const releaseLabel = isAlbum ? formatReleaseDate(t.release_date) : null
+                const metaParts = [
+                  t.artist || 'Исполнитель не указан',
+                  releaseLabel,
+                  albumCount,
+                ].filter(Boolean)
+                const hasTracklist = !isReordering && isAlbum && Array.isArray(t.album_tracks) && t.album_tracks.length > 0
+                const tracklistOpen = Boolean(expandedAlbums[t.id])
+                const isFresh = Boolean(freshIds?.has(t.id))
+                const isRemoving = removingId === t.id
+                const isDragging = draggingId === t.id
+                const isSelectedOrder = isReordering && selectedOrderId === t.id
+
+                return (
+                  <li
+                    data-entry-id={t.id}
+                    className={[
+                      'track',
+                      isAlbum && 'is-album',
+                      isFresh && 'is-fresh',
+                      isRemoving && 'is-removing',
+                      isReordering && 'is-reorder-row',
+                      isDragging && 'is-dragging',
+                      isSelectedOrder && 'is-selected-order',
+                    ].filter(Boolean).join(' ')}
+                    key={t.id}
+                  >
+                    {isReordering && (
+                      <button
+                        type="button"
+                        className="drag-handle"
+                        data-export-ignore="true"
+                        title="Перетащите или используйте стрелки ↑/↓ для изменения позиции"
+                        aria-label={`Переместить «${t.title}» (позиция ${index + 1} из ${orderedEntries.length})`}
+                        onFocus={() => setSelectedOrderId(t.id)}
+                        onKeyDown={(e) => onHandleKeyDown(e, t.id)}
+                        onPointerDown={(e) => onHandlePointerDown(e, group.key, t.id)}
+                        onPointerMove={(e) => onHandlePointerMove(e, group.key, t.id)}
+                        onPointerUp={(e) => onHandlePointerEnd(e, t.id)}
+                        onPointerCancel={(e) => onHandlePointerEnd(e, t.id)}
+                      >
+                        <IconGrip size={16} />
+                        <span className="order-index">{index + 1}</span>
+                      </button>
+                    )}
+
+                    {t.cover_url ? (
+                      isReordering ? (
+                        <span className={['cover-static', isAlbum && 'is-album'].filter(Boolean).join(' ')}>
+                          <img className="cover" src={t.cover_url} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          className={['cover-btn', isAlbum && 'is-album'].filter(Boolean).join(' ')}
+                          onClick={() => onOpenCover(t)}
+                          title="Открыть обложку на весь экран"
+                          aria-label={`Показать обложку «${t.title}» на весь экран`}
+                        >
+                          <img className="cover" src={t.cover_url} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                          <span className="cover-zoom" data-export-ignore="true" aria-hidden="true">
+                            <IconZoom size={14} />
+                          </span>
+                        </button>
+                      )
+                    ) : (
+                      <span className={['cover', 'cover-empty', isAlbum && 'is-album'].filter(Boolean).join(' ')} aria-hidden="true">
+                        {isAlbum ? <IconDisc size={18} /> : <IconMusic size={17} />}
                       </span>
                     )}
-                    <a
-                      className="entry-title-link"
-                      href={t.external_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                    >
-                      <span className="entry-title-text">{t.title}</span>
-                      <span className="entry-ext-icon" aria-hidden="true">↗</span>
-                    </a>
-                    <small className="entry-meta">{metaParts.join(' · ')}</small>
-                  </div>
 
-                  <span className="track-actions">
-                    <button
-                      type="button"
-                      className={`chip-btn like-btn ${t.liked ? 'on' : ''}`}
-                      onClick={() => onLike(t.id)}
-                      aria-pressed={t.liked}
-                      aria-label={`Лайк (${t.like_count})`}
-                    >
-                      <span className="like-heart" aria-hidden="true">{t.liked ? '♥' : '♡'}</span> {t.like_count}
-                    </button>
-
-                    {hasTracklist && (
-                      <button
-                        type="button"
-                        className={`chip-btn ${tracklistOpen ? 'on' : ''}`}
-                        aria-expanded={tracklistOpen}
-                        onClick={() => setExpandedAlbums((prev) => ({ ...prev, [t.id]: !prev[t.id] }))}
-                      >
-                        Треки {tracklistOpen ? '▴' : '▾'}
-                      </button>
-                    )}
-
-                    {canManage && (
-                      <button
-                        type="button"
-                        className={`chip-btn ${editingId === t.id ? 'on' : ''}`}
-                        onClick={() => onToggleEdit(editingId === t.id ? null : t.id)}
-                        aria-label={isAlbum ? 'Изменить альбом' : 'Изменить трек'}
-                      >
-                        Изменить
-                      </button>
-                    )}
-                    {canManage && (
-                      <button
-                        type="button"
-                        className="chip-btn danger"
-                        onClick={() => onRemove(t)}
-                        aria-label={isAlbum ? 'Удалить альбом' : 'Удалить трек'}
-                      >
-                        Удалить
-                      </button>
-                    )}
-                  </span>
-
-                  {hasTracklist && tracklistOpen && (
-                    <ol className="album-subtracks">
-                      {t.album_tracks!.map((st, idx) => (
-                        <li key={`${st.external_url}-${idx}`}>
-                          <span className="subtrack-num">{idx + 1}.</span>
-                          <a href={st.external_url} target="_blank" rel="noopener noreferrer" className="subtrack-link">
-                            <span>{st.title}</span>
-                            {st.artist && st.artist !== t.artist && <small> — {st.artist}</small>}
-                            <span className="entry-ext-icon" aria-hidden="true">↗</span>
-                          </a>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-
-                  {editingId === t.id && renderEditor && (
-                    <div className="track-edit">
-                      {renderEditor(t)}
+                    <div className="pick-text">
+                      {isAlbum && (
+                        <span className="entry-badges">
+                          <span className="entry-kind-badge">Альбом</span>
+                        </span>
+                      )}
+                      {isReordering ? (
+                        <span className="entry-title-static">{t.title}</span>
+                      ) : (
+                        <a
+                          className="entry-title-link"
+                          href={t.external_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        >
+                          <span className="entry-title-text">{t.title}</span>
+                          <span className="entry-ext-icon" data-export-ignore="true" aria-hidden="true">
+                            <IconExternal size={13} />
+                          </span>
+                        </a>
+                      )}
+                      <small className="entry-meta">{metaParts.join(' · ')}</small>
                     </div>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-      ))}
+
+                    <span className="track-actions" data-export-ignore="true">
+                      {isReordering ? (
+                        <>
+                          <button
+                            type="button"
+                            className="action-icon-btn"
+                            disabled={index === 0 || savingOrder}
+                            onClick={() => moveByDelta(t.id, -1)}
+                            title="Переместить выше"
+                            aria-label={`Переместить «${t.title}» выше`}
+                          >
+                            <IconArrowUp size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="action-icon-btn"
+                            disabled={index === orderedEntries.length - 1 || savingOrder}
+                            onClick={() => moveByDelta(t.id, 1)}
+                            title="Переместить ниже"
+                            aria-label={`Переместить «${t.title}» ниже`}
+                          >
+                            <IconArrowDown size={15} />
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className={`chip-btn like-btn ${t.liked ? 'on' : ''}`}
+                            onClick={() => onLike(t.id)}
+                            aria-pressed={t.liked}
+                            title={t.liked ? 'Убрать лайк' : 'Поставить лайк'}
+                            aria-label={`Лайк (${t.like_count})`}
+                          >
+                            <span className="like-heart" aria-hidden="true">
+                              <IconHeart size={13} filled={t.liked} />
+                            </span>
+                            <span>{t.like_count}</span>
+                          </button>
+
+                          {hasTracklist && (
+                            <button
+                              type="button"
+                              className={`action-icon-btn ${tracklistOpen ? 'on' : ''}`}
+                              aria-expanded={tracklistOpen}
+                              title={tracklistOpen ? 'Скрыть треклист альбома' : 'Показать треклист альбома'}
+                              aria-label={tracklistOpen ? 'Скрыть треклист альбома' : 'Показать треклист альбома'}
+                              onClick={() => setExpandedAlbums((prev) => ({ ...prev, [t.id]: !prev[t.id] }))}
+                            >
+                              <IconListMusic size={15} />
+                            </button>
+                          )}
+
+                          {canManage && (
+                            <button
+                              type="button"
+                              className={`action-icon-btn ${editingId === t.id ? 'on' : ''}`}
+                              onClick={() => onToggleEdit(editingId === t.id ? null : t.id)}
+                              title={isAlbum ? 'Изменить альбом' : 'Изменить трек'}
+                              aria-label={isAlbum ? 'Изменить альбом' : 'Изменить трек'}
+                            >
+                              <IconEdit size={15} />
+                            </button>
+                          )}
+                          {canManage && (
+                            <button
+                              type="button"
+                              className="action-icon-btn danger"
+                              onClick={() => onRemove(t)}
+                              title={isAlbum ? 'Удалить альбом' : 'Удалить трек'}
+                              aria-label={isAlbum ? 'Удалить альбом' : 'Удалить трек'}
+                            >
+                              <IconTrash size={15} />
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </span>
+
+                    {hasTracklist && tracklistOpen && (
+                      <ol className="album-subtracks" data-export-ignore="true">
+                        {t.album_tracks!.map((st, idx) => (
+                          <li key={`${st.external_url}-${idx}`}>
+                            <span className="subtrack-num">{idx + 1}.</span>
+                            <a href={st.external_url} target="_blank" rel="noopener noreferrer" className="subtrack-link">
+                              <span className="subtrack-title">{st.title}</span>
+                              {st.artist && st.artist !== t.artist && <small> — {st.artist}</small>}
+                              <span className="entry-ext-icon" aria-hidden="true">
+                                <IconExternal size={11} />
+                              </span>
+                            </a>
+                          </li>
+                        ))}
+                      </ol>
+                    )}
+
+                    {!isReordering && editingId === t.id && renderEditor && (
+                      <div className="track-edit" data-export-ignore="true">
+                        {renderEditor(t)}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </section>
+        )
+      })}
     </div>
   )
 }

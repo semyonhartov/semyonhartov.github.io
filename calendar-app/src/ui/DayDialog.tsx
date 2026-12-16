@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { accentStyle, seasonAccent } from '../lib/color'
 import { errorMessage, rpc } from '../lib/api'
 import { configured } from '../lib/supabase'
+import { applyGroupOrder } from '../lib/tracks'
 import type { CalendarDay, DayDetail, Profile, ThemeMode, Track } from '../lib/types'
 import { Collapsible } from './Collapsible'
 import { CoverLightbox } from './CoverLightbox'
 import { DayEditor, type DayDraft } from './DayEditor'
 import { DayShareCard } from './DayShareCard'
+import { IconMusic } from './Icons'
 import { Modal } from './Modal'
 import { TrackAdder } from './TrackAdder'
 import { TrackFeed } from './TrackFeed'
@@ -166,7 +168,21 @@ export function DayDialog({
     }
   }
 
-  // Live preview: while an admin edits, the popup and shareable header use the draft values; otherwise the saved ones.
+  async function saveOrder(_groupKey: string, orderedIds: string[]) {
+    setActionError('')
+    // Reflect the updated order optimistically right away, then persist in PostgreSQL and re-sync.
+    setDay((prev) => (prev ? { ...prev, tracks: applyGroupOrder(prev.tracks, orderedIds) } : prev))
+    try {
+      await rpc('reorder_user_tracks', { p_day_date: date, p_track_ids: orderedIds })
+      await reloadTracks()
+      notify('Порядок треков сохранён')
+    } catch (e) {
+      setActionError(errorMessage(e))
+      await reloadTracks()
+      throw e
+    }
+  }
+
   const accent = isAdmin && day ? draft.color : day?.accent_color
   const fallback = seasonAccent(date)
   const style = accentStyle(accent, mode, fallback) as CSSProperties
@@ -203,7 +219,7 @@ export function DayDialog({
               <Collapsible
                 title="Добавить трек или альбом"
                 subtitle="По ссылке или через поиск в Яндекс Музыке"
-                icon="♫"
+                icon={<IconMusic size={16} />}
                 open={adderOpen}
                 onToggle={setAdderOpen}
               >
@@ -240,6 +256,10 @@ export function DayDialog({
                 <h3 className="list-title">Публикации <span className="count">{day.tracks.length}</span></h3>
                 {actionError && <p className="alert" role="alert">{actionError}</p>}
                 <TrackFeed
+                  date={date}
+                  dayTitle={displayTitle}
+                  accentColor={accent}
+                  mode={mode}
                   tracks={day.tracks}
                   userId={userId}
                   isAdmin={isAdmin}
@@ -249,6 +269,8 @@ export function DayDialog({
                   onLike={(id) => void like(id)}
                   onToggleEdit={setEditingId}
                   onRemove={(entry) => void remove(entry)}
+                  onSaveOrder={saveOrder}
+                  onNotify={notify}
                   onOpenCover={(entry) => {
                     if (entry.cover_url) {
                       setLightbox({ url: entry.cover_url, title: entry.title, artist: entry.artist })

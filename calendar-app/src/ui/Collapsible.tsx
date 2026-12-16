@@ -1,9 +1,10 @@
 import { useId, useState, type ReactNode } from 'react'
+import { IconChevronDown } from './Icons'
 
 interface Props {
   title: string
   subtitle?: string
-  icon?: string
+  icon?: ReactNode
   badge?: string
   defaultOpen?: boolean
   open?: boolean
@@ -13,7 +14,7 @@ interface Props {
 }
 
 /**
- * Smoothly animated collapsible card (CSS Grid 0fr -> 1fr + opacity transition).
+ * Compact, smoothly animated collapsible card (CSS Grid 0fr -> 1fr + opacity transition).
  * Collapsed by default unless `defaultOpen` or controlled `open` is provided.
  */
 export function Collapsible({
@@ -54,7 +55,9 @@ export function Collapsible({
           </span>
           {subtitle && <small className="muted">{subtitle}</small>}
         </span>
-        <span className="collapsible-chevron" aria-hidden="true">▾</span>
+        <span className="collapsible-chevron" aria-hidden="true">
+          <IconChevronDown size={16} />
+        </span>
       </button>
       <div
         id={panelId}

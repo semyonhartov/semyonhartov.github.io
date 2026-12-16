@@ -78,9 +78,9 @@ export function AdminThemes({ onClose, onChanged, notify }: Props) {
       <h2 className="modal-title">Темы дня <span className="count">{themes.length}</span></h2>
       <div className="admin-layout">
         <div className="admin-list">
-          <div className="inline-form">
+          <div className="admin-search-bar">
             <input className="grow" type="search" placeholder="Поиск по темам" aria-label="Поиск по темам" value={filter} onChange={(e) => setFilter(e.target.value)} />
-            <button className="btn" onClick={() => select(null)}>+ Новая</button>
+            <button type="button" className="btn" onClick={() => select(null)}>Новая тема</button>
           </div>
           {loading ? <p className="muted">Загрузка…</p> : (
             <ul className="theme-grid">
@@ -102,7 +102,7 @@ export function AdminThemes({ onClose, onChanged, notify }: Props) {
           )}
         </div>
 
-        <form className="card inset stack admin-editor" onSubmit={(e) => { e.preventDefault(); void save() }}>
+        <form className="card inset compact-stack admin-editor" onSubmit={(e) => { e.preventDefault(); void save() }}>
           <h3>{draft.id ? 'Редактирование темы' : 'Новая тема'}</h3>
           <ThemePreview title={draft.title} description={draft.description} active={draft.is_active} />
           <label className="field"><span>Название</span>

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { IconClose } from './Icons'
 
 interface Props {
   label: string
@@ -69,7 +70,9 @@ export function Modal({ label, onClose, children, className = '', style, size = 
       >
         <div className="modal-topbar">
           <span className="modal-topbar-label">{label}</span>
-          <button type="button" className="icon-btn close-btn" onClick={requestClose} aria-label="Закрыть">×</button>
+          <button type="button" className="icon-btn close-btn" onClick={requestClose} title="Закрыть" aria-label="Закрыть">
+            <IconClose size={17} />
+          </button>
         </div>
         {children}
       </section>

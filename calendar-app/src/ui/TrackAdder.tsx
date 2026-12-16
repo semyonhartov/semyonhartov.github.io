@@ -3,6 +3,7 @@ import { errorMessage, invokeFn, rpc } from '../lib/api'
 import { formatReleaseDate, formatTrackCount } from '../lib/tracks'
 import { checkYandexUrl } from '../lib/yandexUrl'
 import type { AlbumMeta, EntryKind, Profile, ResolvedLink, TrackMeta } from '../lib/types'
+import { IconChevronDown, IconClose, IconDisc, IconMusic } from './Icons'
 
 interface Props {
   day: string
@@ -21,8 +22,12 @@ interface Props {
 
 function Cover({ url, album = false }: { url: string | null; album?: boolean }) {
   return url
-    ? <img className={`cover ${album ? 'is-album' : ''}`} src={url} alt="" loading="lazy" referrerPolicy="no-referrer" />
-    : <span className={`cover cover-empty ${album ? 'is-album' : ''}`} aria-hidden="true">{album ? '💿' : '♫'}</span>
+    ? <img className={['cover', album && 'is-album'].filter(Boolean).join(' ')} src={url} alt="" loading="lazy" referrerPolicy="no-referrer" />
+    : (
+        <span className={['cover', 'cover-empty', album && 'is-album'].filter(Boolean).join(' ')} aria-hidden="true">
+          {album ? <IconDisc size={18} /> : <IconMusic size={17} />}
+        </span>
+      )
 }
 
 function TrackRow({ t, action, onClick }: { t: TrackMeta; action: string; onClick: () => void }) {
@@ -62,7 +67,11 @@ export function TrackAdder({
   const [onBehalf, setOnBehalf] = useState(false)
   const [requesterNick, setRequesterNick] = useState('')
 
-  const wrapperClass = embedded ? 'adder stack' : 'card inset adder stack'
+  const wrapperClass = embedded
+    ? 'adder compact-stack'
+    : replaceId
+      ? 'adder adder-inline compact-stack'
+      : 'card inset adder compact-stack'
 
   const reset = () => {
     setResults([])
@@ -128,10 +137,10 @@ export function TrackAdder({
   if (!signedIn) {
     return (
       <div className={wrapperClass}>
-        {!embedded && <Heading />}
+        {!embedded && <Heading onCancel={onCancel} />}
         <p className="muted small">Войдите в аккаунт, чтобы публиковать треки и альбомы в календаре.</p>
         <div className="btn-row">
-          <button className="btn primary" onClick={onNeedAuth}>Войти в аккаунт</button>
+          <button type="button" className="btn primary" onClick={onNeedAuth}>Войти в аккаунт</button>
         </div>
       </div>
     )
@@ -140,7 +149,7 @@ export function TrackAdder({
   if (!profile?.nickname && !(isAdmin && onBehalf)) {
     return (
       <form className={wrapperClass} onSubmit={saveNick}>
-        {!embedded && <Heading />}
+        {!embedded && <Heading onCancel={onCancel} />}
         <label className="field"><span>Выберите никнейм (3–20 букв, цифр или _)</span>
           <input value={nick} onChange={(e) => setNick(e.target.value)} minLength={3} maxLength={20} required /></label>
         {error && <p className="alert" role="alert">{error}</p>}
@@ -156,7 +165,7 @@ export function TrackAdder({
 
   return (
     <div className={wrapperClass}>
-      {!embedded && <Heading replacing={!!replaceId} />}
+      {!embedded && <Heading replacing={!!replaceId} onCancel={onCancel} />}
 
       {isAdmin && !replaceId && (
         <div className={`delegated-box ${onBehalf ? 'is-active' : ''}`}>
@@ -246,12 +255,12 @@ export function TrackAdder({
             <div className="album-track-picker">
               <button
                 type="button"
-                className="album-tracks-toggle"
+                className={`album-tracks-toggle ${showAlbumTracks ? 'is-open' : ''}`}
                 aria-expanded={showAlbumTracks}
                 onClick={() => setShowAlbumTracks((v) => !v)}
               >
-                <span>{showAlbumTracks ? 'Скрыть список треков' : `Показать треки альбома (${album.tracks.length}) или выбрать один трек`}</span>
-                <span aria-hidden="true">{showAlbumTracks ? '▴' : '▾'}</span>
+                <span>{showAlbumTracks ? 'Скрыть список треков' : `Треки альбома (${album.tracks.length}) — или выбрать один трек`}</span>
+                <IconChevronDown size={15} className="toggle-chevron" />
               </button>
               {showAlbumTracks && (
                 <div className="pick-list">
@@ -259,7 +268,7 @@ export function TrackAdder({
                     <TrackRow
                       key={t.external_url}
                       t={t}
-                      action="Выбрать трек"
+                      action="Выбрать"
                       onClick={() => { setSelected(t); setAlbum(null); setShowAlbumTracks(false) }}
                     />
                   ))}
@@ -282,24 +291,29 @@ export function TrackAdder({
           </div>
         </article>
       )}
-
-      {onCancel && (
-        <div className="btn-row">
-          <button type="button" className="btn ghost" onClick={onCancel}>Закрыть редактирование</button>
-        </div>
-      )}
     </div>
   )
 }
 
-function Heading({ replacing = false }: { replacing?: boolean }) {
+function Heading({ replacing = false, onCancel }: { replacing?: boolean; onCancel?: () => void }) {
   return (
     <div className="section-heading">
-      <span className="section-icon" aria-hidden="true">♫</span>
-      <div>
+      <span className="section-icon" aria-hidden="true"><IconMusic size={16} /></span>
+      <div className="grow">
         <h3>{replacing ? 'Заменить публикацию' : 'Добавить трек или альбом'}</h3>
-        <p className="muted small">Вставьте ссылку или найдите композицию в Яндекс Музыке</p>
+        {!replacing && <p className="muted small">Вставьте ссылку или найдите композицию в Яндекс Музыке</p>}
       </div>
+      {onCancel && (
+        <button
+          type="button"
+          className="action-icon-btn"
+          onClick={onCancel}
+          title="Закрыть редактирование"
+          aria-label="Закрыть редактирование"
+        >
+          <IconClose size={15} />
+        </button>
+      )}
     </div>
   )
 }

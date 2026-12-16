@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { highResCoverUrl } from '../lib/tracks'
+import { IconClose } from './Icons'
 
 interface Props {
   url: string
@@ -72,9 +73,10 @@ export function CoverLightbox({ url, title, artist, onClose }: Props) {
         type="button"
         className="lightbox-close"
         onClick={requestClose}
+        title="Закрыть просмотр обложки"
         aria-label="Закрыть просмотр обложки"
       >
-        ×
+        <IconClose size={20} />
       </button>
       <figure
         className={`lightbox-figure ${closing ? 'is-closing' : ''}`}

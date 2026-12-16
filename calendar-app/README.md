@@ -25,5 +25,5 @@ npm test           # colour contrast, calendar rendering (icon/accent), URL chec
 npm run build      # tsc + vite build -> dist/
 ```
 
-Source layout: `src/lib` (supabase client, API helpers, colour tokens, date utils, track/album grouping, PNG share renderer), `src/ui` (App, Calendar, DayDialog, DayShareCard, TrackFeed, TrackAdder, DayEditor, Collapsible, CoverLightbox, AdminThemes, AuthDialog, Modal, `styles.css` design tokens & motion system).
+Source layout: `src/lib` (supabase client, API helpers, colour tokens, date utils, track/album grouping & reordering, PNG share renderer), `src/ui` (App, Calendar, DayDialog, DayShareCard, TrackFeed, TrackAdder, DayEditor, Collapsible, CoverLightbox, Icons, AdminThemes, AuthDialog, Modal, `styles.css` Cyrillic typography, responsive breakpoints & motion system).
 The backend lives in the separate private `Supabase/` folder and is deployed manually.

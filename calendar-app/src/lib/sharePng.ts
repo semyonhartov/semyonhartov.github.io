@@ -1,11 +1,20 @@
 /**
- * Exports ONLY the designated shareable day header DOM element (`el`) as a crisp, high-DPI PNG.
+ * High-DPI Canvas 2D PNG exporter for standalone shareable blocks:
+ * - Shareable Day Header (`DayShareCard`)
+ * - Individual User Track Group cards (`TrackFeed`)
  *
- * Uses live browser layout (`getBoundingClientRect`, `Range` visual line measurement, and `getComputedStyle`)
- * rendered directly onto an HTML5 2D Canvas after `document.fonts.ready`. Unlike SVG `<foreignObject>`,
- * Canvas 2D shares loaded web fonts (`Playfair Display`, `Nunito`, `Nunito Sans`), avoids cross-origin
- * stylesheet `SecurityError` tainting on GitHub Pages, and works consistently across desktop and mobile browsers.
+ * Skips all interactive controls marked with `data-export-ignore="true"`, preserves web fonts
+ * (`Unbounded` + `Onest` via `document.fonts.ready`), renders inline SVG icons at vector sharpness,
+ * and handles external cover artwork with a safe non-tainting fallback.
  */
+
+export interface ShareExportOptions {
+  /** Optional subtle editorial footer appended to user-group exports (e.g. date + day theme). */
+  footerLeft?: string
+  footerRight?: string
+  /** Optional top accent stripe (defaults to true for day cards, subtle for group cards). */
+  topStripe?: boolean
+}
 
 function parseRadius(raw: string, width: number, height: number): number {
   const n = parseFloat(raw)
@@ -36,14 +45,39 @@ function applyTextTransform(text: string, transform: string): string {
   return text
 }
 
+/** True when `node` or any ancestor inside `root` carries `data-export-ignore="true"`. */
+export function isExportIgnored(node: Node | null, root: HTMLElement): boolean {
+  let cur: HTMLElement | null = node instanceof HTMLElement ? node : node?.parentElement ?? null
+  while (cur && cur !== root) {
+    if (cur.dataset.exportIgnore === 'true') return true
+    cur = cur.parentElement
+  }
+  return cur === root && root.dataset.exportIgnore === 'true'
+}
+
+function isHidden(el: Element): boolean {
+  const cs = getComputedStyle(el)
+  return cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0
+}
+
+function isAncestorHidden(node: Node, root: HTMLElement): boolean {
+  let cur: HTMLElement | null = node instanceof HTMLElement ? node : node.parentElement
+  while (cur && cur !== root) {
+    if (isHidden(cur)) return true
+    cur = cur.parentElement
+  }
+  return false
+}
+
 interface VisualLine {
   text: string
   x: number
   y: number
   height: number
+  bottom: number
 }
 
-/** Extracts the exact browser-wrapped visual lines and coordinates of a live DOM Text node. */
+/** Extracts exact browser-wrapped visual lines and coordinates of a live DOM Text node. */
 function measureTextLines(node: Text, rootRect: DOMRect, textTransform: string): VisualLine[] {
   const full = node.nodeValue ?? ''
   if (!full.trim()) return []
@@ -52,14 +86,13 @@ function measureTextLines(node: Text, rootRect: DOMRect, textTransform: string):
   const lines: { start: number; end: number; top: number }[] = []
 
   for (let i = 0; i < full.length; i++) {
-    // Skip trailing newline/space collapse artifacts with zero-size rects
     range.setStart(node, i)
     range.setEnd(node, i + 1)
     const rect = range.getBoundingClientRect()
     if (rect.width === 0 && rect.height === 0) continue
 
     const last = lines[lines.length - 1]
-    if (!last || Math.abs(rect.top - last.top) > rect.height * 0.45) {
+    if (!last || Math.abs(rect.top - last.top) > Math.max(3, rect.height * 0.42)) {
       lines.push({ start: i, end: i + 1, top: rect.top })
     } else {
       last.end = i + 1
@@ -73,11 +106,13 @@ function measureTextLines(node: Text, rootRect: DOMRect, textTransform: string):
     const rect = range.getBoundingClientRect()
     const slice = applyTextTransform(full.slice(ln.start, ln.end).replace(/\s+$/g, ''), textTransform)
     if (!slice.trim()) continue
+    const y = rect.top - rootRect.top
     out.push({
       text: slice,
       x: rect.left - rootRect.left,
-      y: rect.top - rootRect.top,
+      y,
       height: rect.height,
+      bottom: y + rect.height,
     })
   }
   return out
@@ -94,15 +129,122 @@ async function loadCorsImage(src: string): Promise<HTMLImageElement | null> {
   })
 }
 
-export async function renderShareElementToBlob(el: HTMLElement): Promise<Blob> {
+async function renderSvgToImage(svg: SVGSVGElement, width: number, height: number): Promise<HTMLImageElement | null> {
+  try {
+    const clone = svg.cloneNode(true) as SVGSVGElement
+    const cs = getComputedStyle(svg)
+    const color = cs.color || '#5d7280'
+    clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    clone.setAttribute('width', String(Math.max(1, Math.round(width * 3))))
+    clone.setAttribute('height', String(Math.max(1, Math.round(height * 3))))
+    const xml = new XMLSerializer().serializeToString(clone).replace(/currentColor/g, color)
+    const uri = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(xml)}`
+    return await new Promise((resolve) => {
+      const img = new Image()
+      img.onload = () => resolve(img)
+      img.onerror = () => resolve(null)
+      img.src = uri
+    })
+  } catch {
+    return null
+  }
+}
+
+function drawCoverFallback(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, accent: string, mode: 'light' | 'dark') {
+  ctx.save()
+  roundedRect(ctx, x, y, w, h, r)
+  ctx.fillStyle = mode === 'dark' ? '#2b434f' : '#e6f0f6'
+  ctx.fill()
+  ctx.strokeStyle = accent + '55'
+  ctx.lineWidth = 1
+  ctx.stroke()
+
+  // Minimal vector eighth-note glyph in the center
+  const cx = x + w / 2
+  const cy = y + h / 2
+  ctx.strokeStyle = accent
+  ctx.fillStyle = accent
+  ctx.lineWidth = 1.8
+  ctx.beginPath()
+  ctx.arc(cx - 3, cy + 4, 3, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.beginPath()
+  ctx.moveTo(cx, cy + 4)
+  ctx.lineTo(cx, cy - 6)
+  ctx.lineTo(cx + 5, cy - 4)
+  ctx.stroke()
+  ctx.restore()
+}
+
+function truncateToWidth(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (maxWidth <= 0 || ctx.measureText(text).width <= maxWidth) return text
+  let lo = 0
+  let hi = text.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (ctx.measureText(text.slice(0, mid) + '…').width <= maxWidth) lo = mid
+    else hi = mid - 1
+  }
+  return text.slice(0, Math.max(1, lo)) + '…'
+}
+
+export async function renderShareElementToBlob(el: HTMLElement, options: ShareExportOptions = {}): Promise<Blob> {
   if (typeof document !== 'undefined' && document.fonts?.ready) {
     try { await document.fonts.ready } catch { /* proceed with fallback fonts */ }
   }
 
   const rootRect = el.getBoundingClientRect()
-  const width = Math.max(280, Math.round(rootRect.width))
-  const height = Math.max(140, Math.round(rootRect.height))
-  // Render at >= 3x DPI (at least ~1400px wide for crisp social media uploads)
+  const rootStyle = getComputedStyle(el)
+  const padTop = parseFloat(rootStyle.paddingTop) || 18
+  const padBottom = parseFloat(rootStyle.paddingBottom) || padTop
+  const padLeft = parseFloat(rootStyle.paddingLeft) || 18
+  const padRight = parseFloat(rootStyle.paddingRight) || padLeft
+
+  const width = Math.max(260, Math.round(rootRect.width))
+
+  // Measure the true bottom of visible, non-ignored content so ignored corner buttons leave zero blank trailing space.
+  const htmlChildren = Array.from(el.querySelectorAll<HTMLElement>('*')).filter(
+    (c) => !isExportIgnored(c, el) && !isAncestorHidden(c, el) && !isHidden(c),
+  )
+
+  const textEntries: { parent: HTMLElement; lines: VisualLine[] }[] = []
+  let maxContentBottom = 0
+
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+  let curNode: Node | null
+  while ((curNode = walker.nextNode())) {
+    const textNode = curNode as Text
+    const parent = textNode.parentElement
+    if (!parent || isExportIgnored(parent, el) || isAncestorHidden(parent, el) || isHidden(parent)) continue
+    const cs = getComputedStyle(parent)
+    const lines = measureTextLines(textNode, rootRect, cs.textTransform)
+    if (lines.length) {
+      textEntries.push({ parent, lines })
+      for (const ln of lines) {
+        if (ln.bottom > maxContentBottom) maxContentBottom = ln.bottom
+      }
+    }
+  }
+
+  for (const child of htmlChildren) {
+    if (child instanceof HTMLImageElement || !isTransparent(getComputedStyle(child).backgroundColor)) {
+      const r = child.getBoundingClientRect()
+      if (r.height > 0) {
+        const b = r.bottom - rootRect.top
+        if (b > maxContentBottom) maxContentBottom = b
+      }
+    }
+  }
+
+  const measuredHeight = maxContentBottom > 0
+    ? Math.min(Math.round(rootRect.height), Math.round(maxContentBottom + padBottom))
+    : Math.round(rootRect.height)
+
+  const hasFooter = Boolean(options.footerLeft || options.footerRight)
+  const footerHeight = hasFooter ? 34 : 0
+  const height = Math.max(110, measuredHeight) + footerHeight
+
+  // Render at >= 3x DPI (at least ~1440px wide for crisp social media uploads)
   const scale = Math.min(4, Math.max(3, Math.ceil(1440 / width)))
 
   const canvas = document.createElement('canvas')
@@ -113,10 +255,9 @@ export async function renderShareElementToBlob(el: HTMLElement): Promise<Blob> {
 
   ctx.scale(scale, scale)
 
-  const rootStyle = getComputedStyle(el)
-  const rootRadius = parseRadius(rootStyle.borderTopLeftRadius, width, height)
-  const accent = (el.dataset.accent || rootStyle.getPropertyValue('--accent').trim() || '#4f98bf')
-  const mode = el.dataset.mode === 'dark' ? 'dark' : 'light'
+  const rootRadius = Math.max(16, parseRadius(rootStyle.borderTopLeftRadius, width, height))
+  const accent = el.dataset.accent || rootStyle.getPropertyValue('--accent').trim() || '#4f98bf'
+  const mode: 'light' | 'dark' = el.dataset.mode === 'dark' ? 'dark' : 'light'
 
   ctx.save()
   roundedRect(ctx, 0, 0, width, height, rootRadius)
@@ -129,25 +270,25 @@ export async function renderShareElementToBlob(el: HTMLElement): Promise<Blob> {
   ctx.fillRect(0, 0, width, height)
 
   const glow = ctx.createRadialGradient(width * 0.88, height * 0.08, 4, width * 0.88, height * 0.08, Math.max(width, height) * 0.78)
-  glow.addColorStop(0, accent + (mode === 'dark' ? '40' : '26'))
-  glow.addColorStop(0.55, accent + (mode === 'dark' ? '14' : '0c'))
+  glow.addColorStop(0, accent + (mode === 'dark' ? '3c' : '24'))
+  glow.addColorStop(0.55, accent + (mode === 'dark' ? '14' : '0b'))
   glow.addColorStop(1, accent + '00')
   ctx.fillStyle = glow
   ctx.fillRect(0, 0, width, height)
 
-  // Top accent stripe matching the card's visual signature
-  ctx.fillStyle = accent
-  ctx.fillRect(0, 0, width, 5)
+  if (options.topStripe !== false) {
+    ctx.fillStyle = accent
+    ctx.fillRect(0, 0, width, 4.5)
+  }
 
-  // 2) Styled descendant boxes (badges, pills, icon tiles, dividers) strictly inside `el`
-  const descendants = Array.from(el.querySelectorAll<HTMLElement>('*'))
-  for (const child of descendants) {
+  // 2) Styled HTML boxes & cover images strictly inside `el` (excluding [data-export-ignore])
+  for (const child of htmlChildren) {
     const cs = getComputedStyle(child)
-    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue
     const r = child.getBoundingClientRect()
     if (r.width <= 0 || r.height <= 0) continue
     const x = r.left - rootRect.left
     const y = r.top - rootRect.top
+    if (y >= measuredHeight) continue
     const rad = parseRadius(cs.borderTopLeftRadius, r.width, r.height)
 
     if (!isTransparent(cs.backgroundColor)) {
@@ -171,24 +312,30 @@ export async function renderShareElementToBlob(el: HTMLElement): Promise<Blob> {
         ctx.clip()
         ctx.drawImage(loaded, x, y, r.width, r.height)
         ctx.restore()
+      } else {
+        drawCoverFallback(ctx, x, y, r.width, r.height, rad, accent, mode)
       }
     }
   }
 
-  // 3) Text nodes strictly inside `el`, preserving exact browser line wrapping, typography, and colors
-  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
-  let current: Node | null
-  while ((current = walker.nextNode())) {
-    const textNode = current as Text
-    const parent = textNode.parentElement
-    if (!parent) continue
+  // 3) Inline SVG icons inside non-ignored elements (empty cover placeholders, delegated badge icon, etc.)
+  const svgs = Array.from(el.querySelectorAll('svg')).filter(
+    (s) => !isExportIgnored(s, el) && !isAncestorHidden(s, el) && !isHidden(s),
+  )
+  for (const svg of svgs) {
+    const r = svg.getBoundingClientRect()
+    if (r.width <= 0 || r.height <= 0) continue
+    const x = r.left - rootRect.left
+    const y = r.top - rootRect.top
+    if (y >= measuredHeight) continue
+    const img = await renderSvgToImage(svg, r.width, r.height)
+    if (img) ctx.drawImage(img, x, y, r.width, r.height)
+  }
+
+  // 4) Text nodes preserving exact browser line breaks, Cyrillic typography (`Unbounded` / `Onest`), and contrast colors
+  for (const { parent, lines } of textEntries) {
     const cs = getComputedStyle(parent)
-    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue
-
-    const lines = measureTextLines(textNode, rootRect, cs.textTransform)
-    if (!lines.length) continue
-
-    const fontSize = parseFloat(cs.fontSize) || 16
+    const fontSize = parseFloat(cs.fontSize) || 15
     ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${fontSize}px ${cs.fontFamily}`
     ctx.fillStyle = cs.color
     ctx.textBaseline = 'middle'
@@ -196,13 +343,45 @@ export async function renderShareElementToBlob(el: HTMLElement): Promise<Blob> {
       ;(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing =
         cs.letterSpacing && cs.letterSpacing !== 'normal' ? cs.letterSpacing : '0px'
     }
-
     for (const ln of lines) {
-      ctx.fillText(ln.text, ln.x, ln.y + ln.height * 0.52)
+      if (ln.y < measuredHeight) {
+        ctx.fillText(ln.text, ln.x, ln.y + ln.height * 0.52)
+      }
     }
   }
 
-  // 4) Outer card border so the exported PNG has a crisp edge on both light and dark feeds
+  // 5) Optional editorial context footer for exported user track groups
+  if (hasFooter) {
+    const fy = measuredHeight
+    ctx.strokeStyle = mode === 'dark' ? '#3a5460' : '#d3e2ea'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(padLeft, fy + 0.5)
+    ctx.lineTo(width - padRight, fy + 0.5)
+    ctx.stroke()
+
+    const mutedColor = mode === 'dark' ? '#a9bdc7' : '#5d7280'
+    const fontFamily = rootStyle.fontFamily || "'Onest', sans-serif"
+    ctx.font = `600 11px ${fontFamily}`
+    ctx.fillStyle = mutedColor
+    ctx.textBaseline = 'middle'
+    if ('letterSpacing' in ctx) {
+      ;(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px'
+    }
+
+    const rightText = options.footerRight ?? ''
+    const rightWidth = rightText ? ctx.measureText(rightText).width : 0
+    if (rightText) {
+      ctx.fillText(rightText, width - padRight - rightWidth, fy + footerHeight * 0.52)
+    }
+    if (options.footerLeft) {
+      const avail = width - padLeft - padRight - (rightWidth ? rightWidth + 14 : 0)
+      const leftText = truncateToWidth(ctx, options.footerLeft, avail)
+      ctx.fillText(leftText, padLeft, fy + footerHeight * 0.52)
+    }
+  }
+
+  // 6) Crisp outer card border
   const rootBorderWidth = Math.max(1, parseFloat(rootStyle.borderRightWidth) || 1)
   roundedRect(
     ctx,
@@ -225,8 +404,8 @@ export async function renderShareElementToBlob(el: HTMLElement): Promise<Blob> {
   })
 }
 
-export async function downloadShareElementPng(el: HTMLElement, filename: string): Promise<void> {
-  const blob = await renderShareElementToBlob(el)
+export async function downloadShareElementPng(el: HTMLElement, filename: string, options?: ShareExportOptions): Promise<void> {
+  const blob = await renderShareElementToBlob(el, options)
   const url = URL.createObjectURL(blob)
   try {
     const link = document.createElement('a')

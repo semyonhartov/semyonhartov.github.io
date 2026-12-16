@@ -1,5 +1,6 @@
 import { isHex } from '../lib/color'
 import { Collapsible } from './Collapsible'
+import { IconSliders } from './Icons'
 
 export interface DayDraft { title: string; description: string; icon: string; color: string }
 
@@ -19,8 +20,14 @@ interface Props {
 export function DayEditor({ draft, fallbackColor, busy, error, onChange, onSave, onRandomTheme }: Props) {
   const set = (patch: Partial<DayDraft>) => onChange({ ...draft, ...patch })
   return (
-    <Collapsible title="Редактор дня" subtitle="Тема, иконка и цвет акцента" badge="admin" icon="✦" className="editor">
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); onSave() }}>
+    <Collapsible
+      title="Редактор дня"
+      subtitle="Тема, иконка и цвет акцента"
+      badge="admin"
+      icon={<IconSliders size={16} />}
+      className="editor"
+    >
+      <form className="compact-stack" onSubmit={(e) => { e.preventDefault(); onSave() }}>
         <label className="field"><span>Тема</span>
           <input value={draft.title} maxLength={120} required onChange={(e) => set({ title: e.target.value })} /></label>
         <label className="field"><span>Описание</span>

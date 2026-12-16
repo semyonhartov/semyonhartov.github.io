@@ -28,6 +28,7 @@ export interface Track {
   release_date?: string | null
   track_count?: number | null
   album_tracks?: AlbumTrackSummary[] | null
+  sort_order?: number
   nickname: string
   is_delegated?: boolean
   requested_by_nickname?: string | null
