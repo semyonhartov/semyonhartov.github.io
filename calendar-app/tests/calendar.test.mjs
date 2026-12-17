@@ -29,7 +29,7 @@ const props = {
   onOpen() {},
 }
 
-test('custom icon replaces date number, MD3 Tonal Spot tokens apply to that cell only, and selected day is highlighted', () => {
+test('custom icon replaces date number, main calendar preserves global theme (no MD3 surface bleed), cell tint applies to that cell only, and selected day is highlighted', () => {
   const html = renderToStaticMarkup(createElement(Calendar, {
     ...props,
     days: {
@@ -42,17 +42,18 @@ test('custom icon replaces date number, MD3 Tonal Spot tokens apply to that cell
       },
     },
   }))
+  assert.doesNotMatch(html, /--md-surface:/, 'main calendar never receives MD3 day-card surface palette')
   const cell5 = html.match(/<button[^>]*aria-label="5 декабрь[^"]*"[^>]*>.*?<\/button>/)[0]
   assert.match(cell5, /🎄/)
   assert.doesNotMatch(cell5.replace(/aria-label="[^"]*"/, ''), />5</)
-  assert.match(cell5, /--accent-seed:#c4506f/)
-  assert.match(cell5, /--md-primary-container:#/)
+  assert.match(cell5, /--cell-accent:#c4506f/)
+  assert.match(cell5, /--cell-accent-soft:#/)
   assert.match(cell5, /is-selected/)
   assert.match(cell5, /aria-pressed="true"/)
 
   const cell6 = html.match(/<button[^>]*aria-label="6 декабрь[^"]*"[^>]*>.*?<\/button>/)[0]
   assert.match(cell6, /<span class="day-mark">6<\/span>/)
-  assert.doesNotMatch(cell6, /--accent-seed/)
+  assert.doesNotMatch(cell6, /--cell-accent/)
   assert.doesNotMatch(cell6, /is-selected/)
 })
 

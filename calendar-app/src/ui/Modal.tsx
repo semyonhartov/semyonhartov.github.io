@@ -8,6 +8,7 @@ interface Props {
   children: ReactNode
   className?: string
   style?: CSSProperties
+  dataAccentSeed?: string
   /** wide = admin/day panels, narrow = auth/confirm */
   size?: 'narrow' | 'wide'
 }
@@ -18,7 +19,7 @@ function prefersReducedMotion(): boolean {
 }
 
 /** Accessible dialog with internal zero-shift overlay scrollbar, Esc/backdrop close, and smooth transitions. */
-export function Modal({ label, onClose, children, className = '', style, size = 'wide' }: Props) {
+export function Modal({ label, onClose, children, className = '', style, dataAccentSeed, size = 'wide' }: Props) {
   const ref = useRef<HTMLElement>(null)
   const [closing, setClosing] = useState(false)
   const closedRef = useRef(false)
@@ -63,8 +64,10 @@ export function Modal({ label, onClose, children, className = '', style, size = 
       <section
         ref={ref}
         tabIndex={-1}
-        className={`modal modal-${size} themed ${closing ? 'is-closing' : ''} ${className}`}
+        className={`modal modal-${size} ${closing ? 'is-closing' : ''} ${className}`.trim()}
         style={style}
+        data-day-theme={dataAccentSeed ? 'tonal-spot' : undefined}
+        data-accent-seed={dataAccentSeed}
         role="dialog"
         aria-modal="true"
         aria-label={label}

@@ -104,10 +104,10 @@ export function generateTonalSpotPalette(seedHex: string, mode: ThemeMode): Tona
   return palette
 }
 
-/** Default seasonal surface references for contrast utilities. */
+/** Original global website card surfaces (`--surface` in light & dark modes). */
 export const SURFACE: Record<ThemeMode, string> = {
-  light: generateTonalSpotPalette(SEASON.winter, 'light').surfaceContainerLow,
-  dark: generateTonalSpotPalette(SEASON.winter, 'dark').surfaceContainerLow,
+  light: '#ffffff',
+  dark: '#22343e',
 }
 
 type RGB = [number, number, number]
@@ -143,22 +143,51 @@ export function onAccent(accent: string): string {
   return contrast(accent, '#ffffff') >= contrast(accent, '#000000') ? '#ffffff' : '#000000'
 }
 
-/** Ensures >= 4.5:1 WCAG AA contrast for primary text against a tonal surface. */
+/** Ensures >= 4.5:1 WCAG AA contrast for accent text against a given surface (defaults to global `--surface`). */
 export function accentText(accent: string, mode: ThemeMode, surfaceOverride?: string): string {
-  const p = generateTonalSpotPalette(accent, mode)
+  const normalized = isHex(accent) ? accent.toLowerCase() : SEASON.winter
   const surface = surfaceOverride ?? SURFACE[mode]
-  if (contrast(p.primary, surface) >= 4.5) return p.primary
+  const base = surfaceOverride ? generateTonalSpotPalette(normalized, mode).primary : normalized
+  if (contrast(base, surface) >= 4.5) return base
   const target = mode === 'light' ? '#000000' : '#ffffff'
-  let out = p.primary
-  for (let t = 0.05; t <= 1 && contrast(out, surface) < 4.5; t += 0.05) out = mix(p.primary, target, t)
+  let out = base
+  for (let t = 0.05; t <= 1 && contrast(out, surface) < 4.5; t += 0.05) out = mix(base, target, t)
   return out
 }
 
 /**
- * Generates the complete set of Material Design 3 Tonal Spot CSS custom properties
- * for any subtree (`.app`, custom-accent calendar cells, day popups, shareable cards).
+ * Global seasonal accent tokens for `.app` (homepage, header, global modals, and main calendar).
+ * Never mutates global page/card surfaces and never depends on any selected day's accent color.
  */
-export function accentStyle(accent: string | null | undefined, mode: ThemeMode, fallback: string): Record<string, string> {
+export function globalAccentStyle(seasonalSeed: string, mode: ThemeMode): Record<string, string> {
+  const base = isHex(seasonalSeed) ? seasonalSeed.toLowerCase() : SEASON.winter
+  return {
+    '--accent': base,
+    '--accent-deep': accentText(base, mode, SURFACE[mode]),
+    '--on-accent': onAccent(base),
+  }
+}
+
+/**
+ * Scoped custom-accent tokens for an individual `.day.has-accent` cell inside the main calendar grid.
+ * Keeps the main calendar's own surfaces intact while tinting only that specific day chip.
+ */
+export function cellAccentStyle(accent: string | null | undefined, mode: ThemeMode, fallback: string): Record<string, string> {
+  const base = isHex(accent) ? accent.toLowerCase() : fallback.toLowerCase()
+  const surface = SURFACE[mode]
+  return {
+    '--cell-accent': base,
+    '--cell-accent-deep': accentText(base, mode, surface),
+    '--cell-accent-soft': mix(surface, base, mode === 'dark' ? 0.24 : 0.14),
+    '--cell-accent-line': mix(mode === 'dark' ? '#3a5460' : '#d3e2ea', base, 0.45),
+  }
+}
+
+/**
+ * Generates the complete set of Material Design 3 Tonal Spot CSS custom properties
+ * scoped strictly to an individual calendar day card container (`.day-panel`).
+ */
+export function dayTonalSpotStyle(accent: string | null | undefined, mode: ThemeMode, fallback: string): Record<string, string> {
   const seed = isHex(accent) ? accent.toLowerCase() : fallback.toLowerCase()
   const p = generateTonalSpotPalette(seed, mode)
   const readablePrimary = accentText(seed, mode, p.surfaceContainer)
@@ -194,25 +223,15 @@ export function accentStyle(accent: string | null | undefined, mode: ThemeMode, 
     '--md-error-container': p.errorContainer,
     '--md-on-error-container': p.onErrorContainer,
 
-    // Semantic aliases wired to the MD3 Tonal Spot palette
-    '--bg': p.surface,
-    '--surface': p.surfaceContainerLow,
-    '--surface-card': p.surfaceContainer,
-    '--surface-soft': p.surfaceContainerHigh,
-    '--surface-highest': p.surfaceContainerHighest,
-    '--ink': p.onSurface,
-    '--muted': p.onSurfaceVariant,
-    '--line': p.outlineVariant,
-    '--line-strong': p.outline,
+    // Scoped semantic aliases inside the day card subtree only
     '--accent': p.primary,
     '--accent-deep': readablePrimary,
     '--on-accent': p.onPrimary,
     '--accent-soft': p.primaryContainer,
     '--on-accent-soft': p.onPrimaryContainer,
     '--accent-line': p.outline,
-    '--danger': p.error,
-    '--danger-soft': p.errorContainer,
-    '--on-danger-soft': p.onErrorContainer,
-    '--glow': p.primaryContainer,
   }
 }
+
+/** Alias preserved for day-scoped MD3 Tonal Spot custom properties. */
+export const accentStyle = dayTonalSpotStyle

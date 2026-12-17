@@ -18,10 +18,19 @@ await build({
         applyGroupOrder,
         safeFilenameSlug,
       } from './src/lib/tracks.ts'
-      export { isExportIgnored } from './src/lib/sharePng.ts'
+      export {
+        EXPORT_CARD_WIDTH,
+        approximateTextMeasurer,
+        wrapTextLines,
+        layoutDayCardExport,
+        layoutUserGroupExport,
+      } from './src/lib/sharePng.ts'
+      export { dayTonalSpotStyle, generateTonalSpotPalette } from './src/lib/color.ts'
+      export { default as App } from './src/ui/App.tsx'
       export { DayShareCard } from './src/ui/DayShareCard.tsx'
       export { TrackFeed } from './src/ui/TrackFeed.tsx'
       export { Collapsible } from './src/ui/Collapsible.tsx'
+      export { Expandable } from './src/ui/Expandable.tsx'
       export { TrackAdder } from './src/ui/TrackAdder.tsx'
       export { CoverLightbox } from './src/ui/CoverLightbox.tsx'
       export { Modal } from './src/ui/Modal.tsx'
@@ -47,9 +56,17 @@ const {
   moveArrayItem,
   applyGroupOrder,
   safeFilenameSlug,
+  EXPORT_CARD_WIDTH,
+  approximateTextMeasurer,
+  wrapTextLines,
+  layoutDayCardExport,
+  layoutUserGroupExport,
+  dayTonalSpotStyle,
+  generateTonalSpotPalette,
   DayShareCard,
   TrackFeed,
   Collapsible,
+  Expandable,
   TrackAdder,
   CoverLightbox,
   Modal,
@@ -223,8 +240,121 @@ test('Collapsible has single-layer frame (no .card.inset double padding), Modal/
   assert.match(lbHtml, /1000x1000/)
 
   const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8')
+  assert.match(css, /--bg:\s*#eff5f8/, 'homepage light theme preserves original global background')
+  assert.match(css, /--bg:\s*#16232b/, 'homepage dark theme preserves original global background')
   assert.match(css, /scrollbar-width:\s*none/, 'native scrollbars hidden to prevent layout shift')
   assert.match(css, /--cal-cols-visible:\s*4\.15/, 'mobile calendar displays ~4 day columns at a time')
   assert.match(css, /scroll-snap-type:\s*x proximity/, 'mobile calendar uses touch horizontal scroll snapping')
   assert.doesNotMatch(css, /\.track:not\(\.is-reorder-row\)\s*\.track-actions\s*\{\s*grid-column:\s*1\s*\/\s*-1/, 'track buttons never drop onto a full-width empty row')
+
+  // Scoped day-panel Modal carries isolated MD3 Tonal Spot attributes and custom properties
+  const roseStyle = dayTonalSpotStyle('#c4506f', 'dark', '#4f98bf')
+  const dayModalHtml = renderToStaticMarkup(createElement(Modal, {
+    label: 'Карточка дня',
+    className: 'day-panel',
+    style: roseStyle,
+    dataAccentSeed: '#c4506f',
+    onClose() {},
+  }, createElement('p', null, 'Day content')))
+  assert.match(dayModalHtml, /data-day-theme="tonal-spot"/)
+  assert.match(dayModalHtml, /data-accent-seed="#c4506f"/)
+  assert.match(dayModalHtml, /--md-surface:#[0-9a-f]{6}/)
+
+  // Global Modal (e.g. AdminThemes / AuthDialog) has NO day-theme attribute
+  assert.doesNotMatch(modalHtml, /data-day-theme=/)
+
+  // Smooth Expandable closed vs open states
+  const closedExp = renderToStaticMarkup(createElement(Expandable, { open: false }, createElement('p', null, 'Hidden')))
+  assert.match(closedExp, /class="expandable is-closed"/)
+  assert.match(closedExp, /aria-hidden="true"/)
+  assert.doesNotMatch(closedExp, /Hidden/, 'unmountOnExit omits closed dropdown children from initial DOM')
+
+  const openExp = renderToStaticMarkup(createElement(Expandable, { open: true }, createElement('p', null, 'Visible')))
+  assert.match(openExp, /class="expandable is-open is-expanded"/)
+  assert.match(openExp, /aria-hidden="false"/)
+  assert.match(openExp, /Visible/)
+})
+
+test('Independent Day Card PNG layout excludes download button, uses full export width for description wrapping, and expands for long descriptions', () => {
+  const longDesc = Array.from({ length: 18 }, (_, i) => `Музыкальная история зимнего вечера №${i + 1}, согревающая плейлист друзей`).join(' ')
+  const plan = layoutDayCardExport({
+    date: '2026-12-16',
+    title: '«Дуэтом с кем-то очень близким по духу»',
+    description: longDesc,
+    icon: null,
+    accentColor: '#c4506f',
+    mode: 'dark',
+  })
+
+  assert.equal(plan.width, EXPORT_CARD_WIDTH)
+  assert.equal(plan.palette.primary, generateTonalSpotPalette('#c4506f', 'dark').primary)
+  // Both title (when no icon) and description get 100% of export contentWidth — 0px reserved for download button!
+  assert.equal(plan.titleMaxWidth, plan.contentWidth)
+  assert.equal(plan.descriptionMaxWidth, plan.contentWidth)
+  assert.ok(plan.descriptionLines.length >= 6, 'long Cyrillic description wraps across multiple full-width lines')
+  for (const line of plan.descriptionLines) {
+    assert.ok(
+      approximateTextMeasurer(line, plan.descriptionFont, 0) <= plan.descriptionMaxWidth,
+      `wrapped description line fits within export content boundary: "${line}"`,
+    )
+  }
+  assert.ok(plan.height > 260, 'card height expands dynamically so long descriptions never clip')
+})
+
+test('Independent User Group PNG layout excludes action buttons & external-link icons, uses full track width for wrapping, preserves ordering & delegated badge, and scales to long lists', () => {
+  const manyEntries = Array.from({ length: 16 }, (_, idx) => ({
+    id: `entry-${idx + 1}`,
+    kind: idx === 2 ? 'album' : 'track',
+    sort_order: idx + 1,
+    user_id: 'u-admin',
+    nickname: '@maria_tiktok',
+    is_delegated: true,
+    requested_by_nickname: '@maria_tiktok',
+    submitted_by_nickname: 'semyon',
+    title: idx === 0
+      ? 'Очень длинное название любимой зимней композиции, которое должно переноситься только у правого края карточки экспорта'
+      : `Композиция номер ${idx + 1}`,
+    artist: idx === 2 ? 'Молчат Дома' : 'Кино, Юрий Каспарян',
+    external_url: `https://music.yandex.ru/track/${idx + 1}`,
+    cover_url: 'https://avatars.yandex.net/get-music-content/1/200x200',
+    source: 'yandex_music',
+    release_date: idx === 2 ? '2018-09-07' : null,
+    track_count: idx === 2 ? 9 : null,
+    like_count: 42,
+    liked: true,
+  }))
+
+  const [group] = groupTracksByAuthor(manyEntries)
+  const plan = layoutUserGroupExport({
+    date: '2026-12-16',
+    dayTitle: '«Дуэтом с кем-то»',
+    group,
+    accentColor: '#4f9a6b',
+    mode: 'light',
+  })
+
+  assert.equal(plan.width, EXPORT_CARD_WIDTH)
+  assert.equal(plan.palette.surfaceContainerLow, generateTonalSpotPalette('#4f9a6b', 'light').surfaceContainerLow)
+  assert.ok(plan.delegatedBadge, 'includes delegated attribution badge for admin-submitted user group')
+  assert.equal(plan.delegatedBadge.text, 'по заявке')
+  assert.equal(plan.items.length, 16, 'all 16 publications included without truncation')
+
+  const firstItem = plan.items[0]
+  // Verify track title uses the full remaining inner width of the card (contentWidth - 2*itemPadX - coverSize - coverGap)
+  // with ZERO reserved space for external-link icon or right-side action buttons!
+  const expectedFullTextWidth = plan.contentWidth - 12 * 2 - 50 - 13
+  assert.equal(firstItem.textMaxWidth, expectedFullTextWidth)
+  assert.ok(firstItem.titleLines.length >= 2, 'long title wraps naturally across full export width')
+  for (const ln of firstItem.titleLines) {
+    assert.ok(!ln.includes('↗'), 'no external-link glyph in exported track title')
+    assert.ok(
+      approximateTextMeasurer(ln, plan.itemsFontTitle, 0) <= firstItem.textMaxWidth,
+      `wrapped title line fits export boundary: "${ln}"`,
+    )
+  }
+
+  const albumItem = plan.items[2]
+  assert.equal(albumItem.isAlbum, true)
+  assert.equal(albumItem.badgeText, 'АЛЬБОМ')
+  assert.ok(plan.height > 1200, 'export height grows dynamically to fit long publication lists without clipping')
 })

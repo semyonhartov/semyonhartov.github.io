@@ -3,6 +3,7 @@ import { errorMessage, invokeFn, rpc } from '../lib/api'
 import { formatReleaseDate, formatTrackCount } from '../lib/tracks'
 import { checkYandexUrl } from '../lib/yandexUrl'
 import type { AlbumMeta, EntryKind, Profile, ResolvedLink, TrackMeta } from '../lib/types'
+import { Expandable } from './Expandable'
 import { IconChevronDown, IconClose, IconDisc, IconMusic } from './Icons'
 import { ScrollArea } from './ScrollArea'
 
@@ -22,8 +23,19 @@ interface Props {
 }
 
 function Cover({ url, album = false }: { url: string | null; album?: boolean }) {
+  const dim = album ? 46 : 44
   return url
-    ? <img className={['cover', album && 'is-album'].filter(Boolean).join(' ')} src={url} alt="" loading="lazy" referrerPolicy="no-referrer" />
+    ? (
+        <img
+          className={['cover', album && 'is-album'].filter(Boolean).join(' ')}
+          src={url}
+          alt=""
+          width={dim}
+          height={dim}
+          loading="lazy"
+          referrerPolicy="no-referrer"
+        />
+      )
     : (
         <span className={['cover', 'cover-empty', album && 'is-album'].filter(Boolean).join(' ')} aria-hidden="true">
           {album ? <IconDisc size={18} /> : <IconMusic size={17} />}
@@ -153,7 +165,9 @@ export function TrackAdder({
         {!embedded && <Heading onCancel={onCancel} />}
         <label className="field"><span>Выберите никнейм (3–20 букв, цифр или _)</span>
           <input value={nick} onChange={(e) => setNick(e.target.value)} minLength={3} maxLength={20} required /></label>
-        {error && <p className="alert" role="alert">{error}</p>}
+        <Expandable open={Boolean(error)}>
+          {error ? <p className="alert" role="alert">{error}</p> : null}
+        </Expandable>
         <div className="btn-row">
           <button className="btn primary" disabled={busy}>Сохранить никнейм</button>
         </div>
@@ -179,21 +193,23 @@ export function TrackAdder({
             <span>Опубликовать от имени другого пользователя</span>
             <span className="chip">admin</span>
           </label>
-          {onBehalf && (
-            <div className="delegated-fields">
-              <label className="field">
-                <span>Никнейм автора заявки (например, из TikTok)</span>
-                <input
-                  value={requesterNick}
-                  onChange={(e) => setRequesterNick(e.target.value)}
-                  placeholder="Например, @maria_music"
-                  maxLength={40}
-                  required
-                />
-              </label>
-              <p className="muted small">Публикация получит отметку «по заявке», а в базе сохранится ваш ID администратора.</p>
-            </div>
-          )}
+          <Expandable open={onBehalf}>
+            {onBehalf ? (
+              <div className="delegated-fields">
+                <label className="field">
+                  <span>Никнейм автора заявки (например, из TikTok)</span>
+                  <input
+                    value={requesterNick}
+                    onChange={(e) => setRequesterNick(e.target.value)}
+                    placeholder="Например, @maria_music"
+                    maxLength={40}
+                    required
+                  />
+                </label>
+                <p className="muted small">Публикация получит отметку «по заявке», а в базе сохранится ваш ID администратора.</p>
+              </div>
+            ) : null}
+          </Expandable>
         </div>
       )}
 
@@ -216,82 +232,104 @@ export function TrackAdder({
         </form>
       )}
 
-      {error && <p className="alert" role="alert">{error}</p>}
+      <Expandable open={Boolean(error)}>
+        {error ? <p className="alert" role="alert">{error}</p> : null}
+      </Expandable>
 
-      {results.length > 0 && (
-        <ScrollArea className="pick-scroll" viewportClassName="pick-list">
-          {results.map((t) => (
-            <TrackRow key={t.external_url} t={t} action="Выбрать" onClick={() => { setSelected(t); setResults([]) }} />
-          ))}
-        </ScrollArea>
-      )}
-
-      {album && (
-        <div className="album-preview-block">
-          <article className="preview is-album-preview">
-            <Cover url={album.cover_url} album />
-            <div className="pick-text">
-              <span className="preview-badges">
-                <span className="entry-kind-badge">Альбом</span>
-                {albumCount && <span className="chip">{albumCount}</span>}
-                {albumRelease && <span className="chip">{albumRelease}</span>}
-              </span>
-              <strong>{album.title}</strong>
-              <small>{album.artist || 'Исполнитель не указан'}</small>
+      <Expandable open={busy && !results.length && !album && !selected}>
+        {busy && !results.length && !album && !selected ? (
+          <div className="adder-loading-row" aria-live="polite" aria-busy="true">
+            <span className="skel skel-cover" />
+            <div className="adder-loading-lines">
+              <span className="skel skel-title" />
+              <span className="skel skel-line" />
             </div>
+          </div>
+        ) : null}
+      </Expandable>
+
+      <Expandable open={results.length > 0} className="dropdown-panel">
+        {results.length > 0 ? (
+          <ScrollArea className="pick-scroll" viewportClassName="pick-list">
+            {results.map((t) => (
+              <TrackRow key={t.external_url} t={t} action="Выбрать" onClick={() => { setSelected(t); setResults([]) }} />
+            ))}
+          </ScrollArea>
+        ) : null}
+      </Expandable>
+
+      <Expandable open={Boolean(album)} className="dropdown-panel">
+        {album ? (
+          <div className="album-preview-block">
+            <article className="preview is-album-preview">
+              <Cover url={album.cover_url} album />
+              <div className="pick-text">
+                <span className="preview-badges">
+                  <span className="entry-kind-badge">Альбом</span>
+                  {albumCount && <span className="chip">{albumCount}</span>}
+                  {albumRelease && <span className="chip">{albumRelease}</span>}
+                </span>
+                <strong>{album.title}</strong>
+                <small>{album.artist || 'Исполнитель не указан'}</small>
+              </div>
+              <div className="btn-row">
+                <button type="button" className="btn ghost" onClick={reset} disabled={busy}>Отмена</button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => void publishUrl(album.external_url, 'album')}
+                  disabled={busy}
+                >
+                  {busy ? 'Публикуем…' : replaceId ? 'Заменить на альбом' : 'Опубликовать альбом'}
+                </button>
+              </div>
+            </article>
+
+            {album.tracks.length > 0 && (
+              <div className="album-track-picker">
+                <button
+                  type="button"
+                  className={`album-tracks-toggle ${showAlbumTracks ? 'is-open' : ''}`}
+                  aria-expanded={showAlbumTracks}
+                  onClick={() => setShowAlbumTracks((v) => !v)}
+                >
+                  <span>{showAlbumTracks ? 'Скрыть список треков' : `Треки альбома (${album.tracks.length}) — или выбрать один трек`}</span>
+                  <IconChevronDown size={15} className="toggle-chevron" />
+                </button>
+                <Expandable open={showAlbumTracks} className="dropdown-panel">
+                  {showAlbumTracks ? (
+                    <ScrollArea className="pick-scroll" viewportClassName="pick-list">
+                      {album.tracks.map((t) => (
+                        <TrackRow
+                          key={t.external_url}
+                          t={t}
+                          action="Выбрать"
+                          onClick={() => { setSelected(t); setAlbum(null); setShowAlbumTracks(false) }}
+                        />
+                      ))}
+                    </ScrollArea>
+                  ) : null}
+                </Expandable>
+              </div>
+            )}
+          </div>
+        ) : null}
+      </Expandable>
+
+      <Expandable open={Boolean(selected)} className="dropdown-panel">
+        {selected ? (
+          <article className="preview">
+            <Cover url={selected.cover_url} />
+            <span className="pick-text"><strong>{selected.title}</strong><small>{selected.artist || 'Исполнитель не указан'}</small></span>
             <div className="btn-row">
               <button type="button" className="btn ghost" onClick={reset} disabled={busy}>Отмена</button>
-              <button
-                type="button"
-                className="btn primary"
-                onClick={() => void publishUrl(album.external_url, 'album')}
-                disabled={busy}
-              >
-                {busy ? 'Публикуем…' : replaceId ? 'Заменить на альбом' : 'Опубликовать альбом'}
+              <button type="button" className="btn primary" onClick={() => void publishUrl(selected.external_url, 'track')} disabled={busy}>
+                {busy ? 'Публикуем…' : replaceId ? 'Сохранить замену' : 'Опубликовать'}
               </button>
             </div>
           </article>
-
-          {album.tracks.length > 0 && (
-            <div className="album-track-picker">
-              <button
-                type="button"
-                className={`album-tracks-toggle ${showAlbumTracks ? 'is-open' : ''}`}
-                aria-expanded={showAlbumTracks}
-                onClick={() => setShowAlbumTracks((v) => !v)}
-              >
-                <span>{showAlbumTracks ? 'Скрыть список треков' : `Треки альбома (${album.tracks.length}) — или выбрать один трек`}</span>
-                <IconChevronDown size={15} className="toggle-chevron" />
-              </button>
-              {showAlbumTracks && (
-                <ScrollArea className="pick-scroll" viewportClassName="pick-list">
-                  {album.tracks.map((t) => (
-                    <TrackRow
-                      key={t.external_url}
-                      t={t}
-                      action="Выбрать"
-                      onClick={() => { setSelected(t); setAlbum(null); setShowAlbumTracks(false) }}
-                    />
-                  ))}
-                </ScrollArea>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {selected && (
-        <article className="preview">
-          <Cover url={selected.cover_url} />
-          <span className="pick-text"><strong>{selected.title}</strong><small>{selected.artist || 'Исполнитель не указан'}</small></span>
-          <div className="btn-row">
-            <button type="button" className="btn ghost" onClick={reset} disabled={busy}>Отмена</button>
-            <button type="button" className="btn primary" onClick={() => void publishUrl(selected.external_url, 'track')} disabled={busy}>
-              {busy ? 'Публикуем…' : replaceId ? 'Сохранить замену' : 'Опубликовать'}
-            </button>
-          </div>
-        </article>
-      )}
+        ) : null}
+      </Expandable>
     </div>
   )
 }

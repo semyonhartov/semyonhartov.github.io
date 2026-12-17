@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { errorMessage, rpc } from '../lib/api'
 import { supabase } from '../lib/supabase'
 import type { Theme } from '../lib/types'
+import { Expandable } from './Expandable'
 import { Modal } from './Modal'
 import { ScrollArea } from './ScrollArea'
 
@@ -83,7 +84,16 @@ export function AdminThemes({ onClose, onChanged, notify }: Props) {
             <input className="grow" type="search" placeholder="Поиск по темам" aria-label="Поиск по темам" value={filter} onChange={(e) => setFilter(e.target.value)} />
             <button type="button" className="btn" onClick={() => select(null)}>Новая тема</button>
           </div>
-          {loading ? <p className="muted">Загрузка…</p> : (
+          {loading ? (
+            <ul className="theme-grid" aria-busy="true" aria-label="Загрузка тем">
+              {[0, 1, 2, 3].map((n) => (
+                <li key={n} className="theme-card theme-card-skel" aria-hidden="true">
+                  <span className="skel skel-title" />
+                  <span className="skel skel-line" />
+                </li>
+              ))}
+            </ul>
+          ) : (
             <ScrollArea className="theme-scroll">
               <ul className="theme-grid">
                 {visible.map((t) => (
@@ -117,20 +127,24 @@ export function AdminThemes({ onClose, onChanged, notify }: Props) {
           <label className="check"><input type="checkbox" checked={draft.is_active} disabled={isLastActive} onChange={(e) => setDraft({ ...draft, is_active: e.target.checked })} />Активна (участвует в расписании){isLastActive && ' — последняя активная'}</label>
           <label className="check"><input type="checkbox" checked={draft.can_repeat_next_month} onChange={(e) => setDraft({ ...draft, can_repeat_next_month: e.target.checked })} />Можно повторять в следующем месяце</label>
           {draft.id && <p className="muted small">Изменения применятся к уже назначенным дням с этой темой.</p>}
-          {error && <p className="alert" role="alert">{error}</p>}
+          <Expandable open={Boolean(error)}>
+            {error ? <p className="alert" role="alert">{error}</p> : null}
+          </Expandable>
           <div className="btn-row">
             <button className="btn primary" disabled={busy || !draft.title.trim() || (!!draft.id && !dirty)}>{busy ? 'Сохраняем…' : draft.id ? 'Сохранить' : 'Добавить'}</button>
             {draft.id && !confirmDelete && <button type="button" className="btn danger" disabled={busy || isLastActive} title={isLastActive ? 'Нельзя удалить последнюю активную тему' : ''} onClick={() => setConfirmDelete(true)}>Удалить</button>}
           </div>
-          {confirmDelete && (
-            <div className="confirm" role="alertdialog" aria-label="Подтверждение удаления">
-              <p>Удалить тему «{current?.title}»?{usage[draft.id ?? ''] ? ` Она назначена на ${usage[draft.id ?? '']} дн.; их названия сохранятся.` : ''}</p>
-              <div className="btn-row">
-                <button type="button" className="btn danger solid" onClick={remove} disabled={busy}>Да, удалить</button>
-                <button type="button" className="btn ghost" onClick={() => setConfirmDelete(false)}>Отмена</button>
+          <Expandable open={confirmDelete} className="dropdown-panel">
+            {confirmDelete ? (
+              <div className="confirm" role="alertdialog" aria-label="Подтверждение удаления">
+                <p>Удалить тему «{current?.title}»?{usage[draft.id ?? ''] ? ` Она назначена на ${usage[draft.id ?? '']} дн.; их названия сохранятся.` : ''}</p>
+                <div className="btn-row">
+                  <button type="button" className="btn danger solid" onClick={remove} disabled={busy}>Да, удалить</button>
+                  <button type="button" className="btn ghost" onClick={() => setConfirmDelete(false)}>Отмена</button>
+                </div>
               </div>
-            </div>
-          )}
+            ) : null}
+          </Expandable>
         </form>
       </div>
     </Modal>

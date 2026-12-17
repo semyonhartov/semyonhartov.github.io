@@ -23,12 +23,16 @@ function prefersReducedMotion(): boolean {
 export function CoverLightbox({ url, title, artist, onClose }: Props) {
   const upgraded = highResCoverUrl(url) ?? url
   const [src, setSrc] = useState(upgraded)
+  const [loaded, setLoaded] = useState(false)
   const [closing, setClosing] = useState(false)
   const closeBtnRef = useRef<HTMLButtonElement>(null)
   const closedRef = useRef(false)
   const timerRef = useRef<number | null>(null)
 
-  useEffect(() => { setSrc(highResCoverUrl(url) ?? url) }, [url])
+  useEffect(() => {
+    setLoaded(false)
+    setSrc(highResCoverUrl(url) ?? url)
+  }, [url])
 
   const requestClose = useCallback(() => {
     if (closedRef.current) return
@@ -82,13 +86,18 @@ export function CoverLightbox({ url, title, artist, onClose }: Props) {
         className={`lightbox-figure ${closing ? 'is-closing' : ''}`}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <img
-          className="lightbox-img"
-          src={src}
-          alt={`Обложка «${title}»${artist ? ` — ${artist}` : ''}`}
-          referrerPolicy="no-referrer"
-          onError={() => { if (src !== url) setSrc(url) }}
-        />
+        <div className="lightbox-frame">
+          <img
+            className={`lightbox-img ${loaded ? 'is-loaded' : ''}`}
+            src={src}
+            width={640}
+            height={640}
+            alt={`Обложка «${title}»${artist ? ` — ${artist}` : ''}`}
+            referrerPolicy="no-referrer"
+            onLoad={() => setLoaded(true)}
+            onError={() => { if (src !== url) setSrc(url); else setLoaded(true) }}
+          />
+        </div>
         <figcaption className="lightbox-caption">
           <strong>{title}</strong>
           {artist && <span>{artist}</span>}

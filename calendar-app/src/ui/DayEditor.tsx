@@ -1,5 +1,6 @@
 import { isHex } from '../lib/color'
 import { Collapsible } from './Collapsible'
+import { Expandable } from './Expandable'
 import { IconSliders } from './Icons'
 
 export interface DayDraft { title: string; description: string; icon: string; color: string }
@@ -51,7 +52,9 @@ export function DayEditor({ draft, fallbackColor, busy, error, onChange, onSave,
           </div>
         </fieldset>
 
-        {error && <p className="alert" role="alert">{error}</p>}
+        <Expandable open={Boolean(error)}>
+          {error ? <p className="alert" role="alert">{error}</p> : null}
+        </Expandable>
         <div className="btn-row">
           <button className="btn primary" disabled={busy}>{busy ? 'Сохраняем…' : 'Сохранить день'}</button>
           <button type="button" className="btn" disabled={busy} onClick={onRandomTheme}>Случайная тема</button>

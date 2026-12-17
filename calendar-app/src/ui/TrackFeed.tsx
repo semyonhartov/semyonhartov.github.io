@@ -1,23 +1,21 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { errorMessage } from '../lib/api'
 import { isHex, seasonAccent } from '../lib/color'
-import { formatLongDate } from '../lib/date'
-import { downloadShareElementPng } from '../lib/sharePng'
+import { downloadUserGroupPng } from '../lib/sharePng'
 import {
   formatReleaseDate,
   formatTrackCount,
   groupTracksByAuthor,
   isDelegatedTrack,
   moveArrayItem,
-  safeFilenameSlug,
   type TrackGroup,
 } from '../lib/tracks'
 import type { ThemeMode, Track } from '../lib/types'
+import { Expandable } from './Expandable'
 import {
   IconArrowDown,
   IconArrowUp,
   IconCheck,
-  IconChevronDown,
   IconClose,
   IconDisc,
   IconDownload,
@@ -83,7 +81,6 @@ export function TrackFeed({
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null)
   const [savingOrder, setSavingOrder] = useState(false)
 
-  const groupRefs = useRef<Record<string, HTMLElement | null>>({})
   const listRefs = useRef<Record<string, HTMLUListElement | null>>({})
 
   if (!tracks.length) {
@@ -195,17 +192,16 @@ export function TrackFeed({
   }
 
   async function exportGroupPng(group: TrackGroup) {
-    const el = groupRefs.current[group.key]
-    if (!el || exportingGroup) return
+    if (exportingGroup) return
     setExportingGroup(group.key)
     try {
-      const dateLabel = formatLongDate(date)
-      const footerLeft = dayTitle ? `${dateLabel} · ${dayTitle}` : dateLabel
-      await downloadShareElementPng(
-        el,
-        `trackadvent-${date}-${safeFilenameSlug(group.nickname)}.png`,
-        { footerLeft, footerRight: 't. trackadvent', topStripe: true },
-      )
+      await downloadUserGroupPng({
+        date,
+        dayTitle,
+        group,
+        accentColor: resolvedAccent,
+        mode,
+      })
       onNotify?.(`Подборка ${group.nickname} сохранена в PNG`)
     } catch (e) {
       onNotify?.(errorMessage(e, 'Не удалось экспортировать подборку в PNG'))
@@ -227,8 +223,7 @@ export function TrackFeed({
 
         return (
           <section
-            ref={(node) => { groupRefs.current[group.key] = node }}
-            className={`author-group themed ${isReordering ? 'is-reordering' : ''}`}
+            className={`author-group ${isReordering ? 'is-reordering' : ''}`.trim()}
             key={group.key}
             data-group-card="true"
             data-accent={resolvedAccent}
@@ -368,7 +363,15 @@ export function TrackFeed({
                     {t.cover_url ? (
                       isReordering ? (
                         <span className={['cover-static', isAlbum && 'is-album'].filter(Boolean).join(' ')}>
-                          <img className="cover" src={t.cover_url} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                          <img
+                            className="cover"
+                            src={t.cover_url}
+                            alt=""
+                            width={isAlbum ? 46 : 44}
+                            height={isAlbum ? 46 : 44}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                          />
                         </span>
                       ) : (
                         <button
@@ -378,7 +381,15 @@ export function TrackFeed({
                           title="Открыть обложку на весь экран"
                           aria-label={`Показать обложку «${t.title}» на весь экран`}
                         >
-                          <img className="cover" src={t.cover_url} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                          <img
+                            className="cover"
+                            src={t.cover_url}
+                            alt=""
+                            width={isAlbum ? 46 : 44}
+                            height={isAlbum ? 46 : 44}
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                          />
                           <span className="cover-zoom" data-export-ignore="true" aria-hidden="true">
                             <IconZoom size={14} />
                           </span>
@@ -493,29 +504,45 @@ export function TrackFeed({
                       )}
                     </span>
 
-                    {hasTracklist && tracklistOpen && (
-                      <ScrollArea className="subtracks-scroll" data-export-ignore="true">
-                        <ol className="album-subtracks">
-                          {t.album_tracks!.map((st, idx) => (
-                            <li key={`${st.external_url}-${idx}`}>
-                              <span className="subtrack-num">{idx + 1}.</span>
-                              <a href={st.external_url} target="_blank" rel="noopener noreferrer" className="subtrack-link">
-                                <span className="subtrack-title">{st.title}</span>
-                                {st.artist && st.artist !== t.artist && <small> — {st.artist}</small>}
-                                <span className="entry-ext-icon" aria-hidden="true">
-                                  <IconExternal size={11} />
-                                </span>
-                              </a>
-                            </li>
-                          ))}
-                        </ol>
-                      </ScrollArea>
+                    {hasTracklist && (
+                      <Expandable
+                        open={tracklistOpen}
+                        className="track-expand-row"
+                        innerClassName="track-expand-inner"
+                      >
+                        {tracklistOpen ? (
+                          <ScrollArea className="subtracks-scroll" data-export-ignore="true">
+                            <ol className="album-subtracks">
+                              {t.album_tracks!.map((st, idx) => (
+                                <li key={`${st.external_url}-${idx}`}>
+                                  <span className="subtrack-num">{idx + 1}.</span>
+                                  <a href={st.external_url} target="_blank" rel="noopener noreferrer" className="subtrack-link">
+                                    <span className="subtrack-title">{st.title}</span>
+                                    {st.artist && st.artist !== t.artist && <small> — {st.artist}</small>}
+                                    <span className="entry-ext-icon" aria-hidden="true">
+                                      <IconExternal size={11} />
+                                    </span>
+                                  </a>
+                                </li>
+                              ))}
+                            </ol>
+                          </ScrollArea>
+                        ) : null}
+                      </Expandable>
                     )}
 
-                    {!isReordering && editingId === t.id && renderEditor && (
-                      <div className="track-edit" data-export-ignore="true">
-                        {renderEditor(t)}
-                      </div>
+                    {renderEditor && (
+                      <Expandable
+                        open={!isReordering && editingId === t.id}
+                        className="track-expand-row"
+                        innerClassName="track-expand-inner"
+                      >
+                        {!isReordering && editingId === t.id ? (
+                          <div className="track-edit" data-export-ignore="true">
+                            {renderEditor(t)}
+                          </div>
+                        ) : null}
+                      </Expandable>
                     )}
                   </li>
                 )

@@ -3,8 +3,11 @@ import assert from 'node:assert/strict'
 import {
   accentStyle,
   accentText,
+  cellAccentStyle,
   contrast,
+  dayTonalSpotStyle,
   generateTonalSpotPalette,
+  globalAccentStyle,
   onAccent,
   SURFACE,
 } from '../src/lib/color.ts'
@@ -49,13 +52,30 @@ test('card surface backgrounds genuinely shift hue with the selected accent seed
 
 for (const a of accents) test(`on-accent readable ${a}`, () => assert.ok(contrast(onAccent(a), a) >= 4.5))
 
-test('fallback for invalid colour uses fallback seed and exposes complete MD3 CSS custom properties', () => {
-  const vars = accentStyle('red', 'light', '#4f98bf')
+test('dayTonalSpotStyle isolates MD3 palette to day cards while globalAccentStyle & cellAccentStyle leave global website surfaces untouched', () => {
+  const vars = dayTonalSpotStyle('red', 'light', '#4f98bf')
   const expected = generateTonalSpotPalette('#4f98bf', 'light')
   assert.equal(vars['--accent-seed'], '#4f98bf')
   assert.equal(vars['--md-primary'], expected.primary)
   assert.equal(vars['--md-surface-container'], expected.surfaceContainer)
   assert.equal(vars['--md-surface-container-high'], expected.surfaceContainerHigh)
+  assert.equal(accentStyle('#c4506f', 'dark', '#4f98bf')['--md-surface'], generateTonalSpotPalette('#c4506f', 'dark').surface)
+
+  // Day-scoped style never overwrites global root/homepage tokens (--bg, --surface, --ink, --line, --glow)
+  for (const globalToken of ['--bg', '--surface', '--surface-soft', '--ink', '--muted', '--line', '--glow']) {
+    assert.equal(vars[globalToken], undefined, `dayTonalSpotStyle must not overwrite global ${globalToken}`)
+  }
+
+  // Global style sets only seasonal accent tokens and never touches global surfaces or --md-* tokens
+  const globalVars = globalAccentStyle('#4f98bf', 'light')
+  assert.deepEqual(Object.keys(globalVars).sort(), ['--accent', '--accent-deep', '--on-accent'])
+
+  // Calendar custom-day chip style scopes strictly to --cell-accent* variables
+  const cellVars = cellAccentStyle('#c4506f', 'dark', '#4f98bf')
+  assert.deepEqual(
+    Object.keys(cellVars).sort(),
+    ['--cell-accent', '--cell-accent-deep', '--cell-accent-line', '--cell-accent-soft'],
+  )
 })
 
 test('yandex url client check', () => {

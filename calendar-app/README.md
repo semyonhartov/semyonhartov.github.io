@@ -25,5 +25,5 @@ npm test           # colour contrast, calendar rendering (icon/accent), URL chec
 npm run build      # tsc + vite build -> dist/
 ```
 
-Source layout: `src/lib` (supabase client, API helpers, MD3 Tonal Spot HCT colour engine, date utils, track/album grouping & reordering, PNG share renderer), `src/ui` (App, Calendar, DayDialog, DayShareCard, TrackFeed, TrackAdder, DayEditor, Collapsible, CoverLightbox, ScrollArea, Icons, AdminThemes, AuthDialog, Modal, `styles.css` Cyrillic typography, MD3 tokens, overlay scrollbars, 4-column mobile calendar & motion system).
+Source layout: `src/lib` (supabase client, API helpers, day-scoped MD3 Tonal Spot HCT colour engine, date utils, track/album grouping & reordering, standalone data-driven PNG export renderer), `src/ui` (App, Calendar, DayDialog, DayShareCard, TrackFeed, TrackAdder, DayEditor, Collapsible, Expandable, CoverLightbox, ScrollArea, Icons, AdminThemes, AuthDialog, Modal, `styles.css` Cyrillic typography, scoped MD3 day tokens, overlay scrollbars, 4-column mobile calendar & smooth height motion system).
 The backend lives in the separate private `Supabase/` folder and is deployed manually.

@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { configured, supabase } from '../lib/supabase'
+import { Expandable } from './Expandable'
 import { Modal } from './Modal'
 
 interface Props { onClose: () => void; onDone: (message?: string) => void }
@@ -32,7 +33,9 @@ export function AuthDialog({ onClose, onDone }: Props) {
           <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" /></label>
         <label className="field"><span>Пароль</span>
           <input type="password" minLength={6} value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" /></label>
-        {error && <p className="alert" role="alert">{error}</p>}
+        <Expandable open={Boolean(error)}>
+          {error ? <p className="alert" role="alert">{error}</p> : null}
+        </Expandable>
         <div className="btn-row">
           <button type="submit" className="btn primary" disabled={!configured || busy}>Войти</button>
           <button type="button" className="btn" disabled={!configured || busy} onClick={() => submit('up')}>Создать аккаунт</button>

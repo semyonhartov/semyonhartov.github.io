@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type CSSProperties } from 'react'
-import { accentStyle, seasonAccent } from '../lib/color'
+import { dayTonalSpotStyle, isHex, seasonAccent } from '../lib/color'
 import { errorMessage, rpc } from '../lib/api'
 import { configured } from '../lib/supabase'
 import { applyGroupOrder } from '../lib/tracks'
@@ -8,6 +8,7 @@ import { Collapsible } from './Collapsible'
 import { CoverLightbox } from './CoverLightbox'
 import { DayEditor, type DayDraft } from './DayEditor'
 import { DayShareCard } from './DayShareCard'
+import { Expandable } from './Expandable'
 import { IconMusic } from './Icons'
 import { Modal } from './Modal'
 import { TrackAdder } from './TrackAdder'
@@ -185,7 +186,8 @@ export function DayDialog({
 
   const accent = isAdmin && day ? draft.color : day?.accent_color
   const fallback = seasonAccent(date)
-  const style = accentStyle(accent, mode, fallback) as CSSProperties
+  const resolvedSeed = isHex(accent) ? accent.toLowerCase() : fallback.toLowerCase()
+  const dayTonalStyle = dayTonalSpotStyle(accent, mode, fallback) as CSSProperties
 
   const displayTitle = day
     ? (isAdmin ? (draft.title || day.theme_title) : day.theme_title)
@@ -199,7 +201,13 @@ export function DayDialog({
 
   return (
     <>
-      <Modal label="Карточка дня" onClose={onClose} className="day-panel" style={style}>
+      <Modal
+        label="Карточка дня"
+        onClose={onClose}
+        className="day-panel"
+        style={dayTonalStyle}
+        dataAccentSeed={resolvedSeed}
+      >
         <div className="day-content-stage" key={date}>
           <DayShareCard
             date={date}
@@ -213,6 +221,16 @@ export function DayDialog({
             closedFuture={date > today && !isAdmin}
             onNotify={notify}
           />
+
+          {loading && !day && !loadError && (
+            <div className="day-sections day-sections-skeleton" aria-hidden="true">
+              <div className="skel-collapsible" />
+              <div className="skel-feed">
+                <span className="skel skel-line" />
+                <div className="skel-track-row" />
+              </div>
+            </div>
+          )}
 
           {day && (
             <div className="day-sections">
@@ -254,7 +272,9 @@ export function DayDialog({
 
               <div className="feed-section">
                 <h3 className="list-title">Публикации <span className="count">{day.tracks.length}</span></h3>
-                {actionError && <p className="alert" role="alert">{actionError}</p>}
+                <Expandable open={Boolean(actionError)}>
+                  {actionError ? <p className="alert" role="alert">{actionError}</p> : null}
+                </Expandable>
                 <TrackFeed
                   date={date}
                   dayTitle={displayTitle}

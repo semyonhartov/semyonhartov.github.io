@@ -1,4 +1,5 @@
 import { useId, useState, type ReactNode } from 'react'
+import { Expandable } from './Expandable'
 import { IconChevronDown } from './Icons'
 
 interface Props {
@@ -59,17 +60,15 @@ export function Collapsible({
           <IconChevronDown size={16} />
         </span>
       </button>
-      <div
+      <Expandable
         id={panelId}
+        open={isOpen}
+        unmountOnExit={false}
         className="collapsible-panel"
-        aria-hidden={!isOpen}
+        innerClassName="collapsible-body"
       >
-        <div className="collapsible-inner">
-          <div className="collapsible-body">
-            {children}
-          </div>
-        </div>
-      </div>
+        {children}
+      </Expandable>
     </div>
   )
 }

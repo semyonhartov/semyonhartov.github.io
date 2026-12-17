@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { accentStyle, seasonAccent } from '../lib/color'
+import { cellAccentStyle, seasonAccent } from '../lib/color'
 import { ymd } from '../lib/date'
 import type { CalendarDay, ThemeMode } from '../lib/types'
 import { IconArrowLeft, IconArrowRight, IconLock } from './Icons'
@@ -180,10 +180,9 @@ export function Calendar({
               const isSelected = selectedDate === date
               const custom = !!info?.accent_color
               const icon = info?.special_icon
-              const style = custom ? (accentStyle(info.accent_color, mode, seasonAccent(date)) as CSSProperties) : undefined
+              const style = custom ? (cellAccentStyle(info.accent_color, mode, seasonAccent(date)) as CSSProperties) : undefined
               const cls = [
                 'day',
-                'themed',
                 date === today && 'is-today',
                 isSelected && 'is-selected',
                 future && 'is-future',

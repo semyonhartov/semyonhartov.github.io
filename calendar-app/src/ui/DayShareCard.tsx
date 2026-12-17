@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { errorMessage } from '../lib/api'
 import { isHex, seasonAccent } from '../lib/color'
 import { formatLongDate } from '../lib/date'
-import { downloadShareElementPng } from '../lib/sharePng'
+import { downloadDayCardPng } from '../lib/sharePng'
 import type { ThemeMode } from '../lib/types'
 import { IconDownload } from './Icons'
 
@@ -20,10 +20,9 @@ interface Props {
 }
 
 /**
- * Independent shareable day header positioned above the track feed.
- * The subtle PNG download icon shares the bottom horizontal row alongside the text (never occupying
- * an empty extra row and never overlapping text), and carries `data-export-ignore="true"` so exported
- * PNGs contain solely the editorial day header with exact MD3 Tonal Spot surfaces.
+ * Shareable day header positioned above the track feed.
+ * Exporting invokes the independent data-driven PNG renderer (`downloadDayCardPng`),
+ * producing a standalone editorial composition without the download button or live-DOM wrapping limits.
  */
 export function DayShareCard({
   date,
@@ -37,15 +36,21 @@ export function DayShareCard({
   closedFuture = false,
   onNotify,
 }: Props) {
-  const shareRef = useRef<HTMLElement>(null)
   const [exporting, setExporting] = useState(false)
   const resolvedAccent = isHex(accentColor) ? accentColor : seasonAccent(date)
 
   async function handleExport() {
-    if (!shareRef.current || exporting) return
+    if (!title || exporting) return
     setExporting(true)
     try {
-      await downloadShareElementPng(shareRef.current, `trackadvent-${date}.png`)
+      await downloadDayCardPng({
+        date,
+        title,
+        description,
+        icon,
+        accentColor: resolvedAccent,
+        mode,
+      })
       onNotify('Карточка дня сохранена в PNG')
     } catch (e) {
       onNotify(errorMessage(e, 'Не удалось экспортировать PNG'))
@@ -71,8 +76,7 @@ export function DayShareCard({
 
   return (
     <article
-      ref={shareRef}
-      className={`day-share-card themed ${loading ? 'is-loading' : ''}`}
+      className={`day-share-card ${loading ? 'is-loading' : ''}`.trim()}
       data-share-card="true"
       data-accent={resolvedAccent}
       data-mode={mode}

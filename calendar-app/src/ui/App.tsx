@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { accentStyle, seasonAccent } from '../lib/color'
+import { globalAccentStyle, seasonAccent } from '../lib/color'
 import { errorMessage, rpc } from '../lib/api'
 import { fromHash, moscowToday, monthStart } from '../lib/date'
 import { configured, supabase } from '../lib/supabase'
@@ -39,10 +39,19 @@ export default function App() {
   const [authOpen, setAuthOpen] = useState(false)
   const [adminOpen, setAdminOpen] = useState(false)
   const [notice, setNotice] = useState('')
+  const [noticeClosing, setNoticeClosing] = useState(false)
+  const noticeTimers = useRef<{ fade?: number; clear?: number }>({})
 
   const notify = useCallback((m: string) => {
+    if (noticeTimers.current.fade) window.clearTimeout(noticeTimers.current.fade)
+    if (noticeTimers.current.clear) window.clearTimeout(noticeTimers.current.clear)
+    setNoticeClosing(false)
     setNotice(m)
-    window.setTimeout(() => setNotice((cur) => (cur === m ? '' : cur)), 3000)
+    noticeTimers.current.fade = window.setTimeout(() => setNoticeClosing(true), 2820)
+    noticeTimers.current.clear = window.setTimeout(() => {
+      setNotice((cur) => (cur === m ? '' : cur))
+      setNoticeClosing(false)
+    }, 3000)
   }, [])
 
   const loadMonth = useCallback(async () => {
@@ -142,13 +151,13 @@ export default function App() {
   const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   const canPrev = key(month) > startDate.slice(0, 7)
   const canNext = isAdmin || key(month) < today.slice(0, 7)
-  const activeAccent = (selected && days[selected]?.accent_color) || null
-  const style = accentStyle(activeAccent, mode, seasonAccent(today)) as CSSProperties
+  // Global theme stays permanently bound to the global seasonal accent — never modified by selected day cards.
+  const globalStyle = globalAccentStyle(seasonAccent(today), mode) as CSSProperties
   const todayLabel = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long' }).format(new Date())
   const modalOpen = Boolean(selected || authOpen || adminOpen)
 
   return (
-    <main className="app themed" data-theme={mode} style={style}>
+    <main className="app" data-theme={mode} style={globalStyle}>
       <ViewportScrollbar suppressed={modalOpen} />
 
       <header className="topbar">
@@ -252,7 +261,7 @@ export default function App() {
       )}
       {authOpen && <AuthDialog onClose={() => setAuthOpen(false)} onDone={(m) => { setAuthOpen(false); if (m) notify(m) }} />}
       {adminOpen && <AdminThemes onClose={() => setAdminOpen(false)} onChanged={() => void loadMonth()} notify={notify} />}
-      {notice && <div className="toast" role="status">{notice}</div>}
+      {notice && <div className={`toast ${noticeClosing ? 'is-closing' : ''}`} role="status">{notice}</div>}
     </main>
   )
 }
