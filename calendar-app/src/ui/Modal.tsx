@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { IconClose } from './Icons'
+import { ScrollArea } from './ScrollArea'
 
 interface Props {
   label: string
@@ -16,7 +17,7 @@ function prefersReducedMotion(): boolean {
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-/** Accessible dialog: Esc to close, backdrop click, focus restoration, scroll lock, smooth open/close transitions. */
+/** Accessible dialog with internal zero-shift overlay scrollbar, Esc/backdrop close, and smooth transitions. */
 export function Modal({ label, onClose, children, className = '', style, size = 'wide' }: Props) {
   const ref = useRef<HTMLElement>(null)
   const [closing, setClosing] = useState(false)
@@ -74,7 +75,9 @@ export function Modal({ label, onClose, children, className = '', style, size = 
             <IconClose size={17} />
           </button>
         </div>
-        {children}
+        <ScrollArea className="modal-scroll" viewportClassName="modal-body">
+          {children}
+        </ScrollArea>
       </section>
     </div>
   )

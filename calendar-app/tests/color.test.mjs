@@ -1,14 +1,63 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { accentText, contrast, onAccent, SURFACE, accentStyle } from '../src/lib/color.ts'
+import {
+  accentStyle,
+  accentText,
+  contrast,
+  generateTonalSpotPalette,
+  onAccent,
+  SURFACE,
+} from '../src/lib/color.ts'
 import { checkYandexUrl } from '../src/lib/yandexUrl.ts'
 
-const accents = ['#ffff00', '#000000', '#ffffff', '#4f98bf', '#c4506f', '#7a5fc4', '#f5e6a8', '#101030']
-for (const mode of ['light', 'dark']) for (const a of accents) {
-  test(`accent text readable ${a} on ${mode}`, () => assert.ok(contrast(accentText(a, mode), SURFACE[mode]) >= 4.5))
+const accents = ['#ffff00', '#000000', '#ffffff', '#4f98bf', '#c4506f', '#7a5fc4', '#4f9a6b', '#c27a2c', '#f5e6a8', '#101030']
+
+for (const mode of ['light', 'dark']) {
+  for (const a of accents) {
+    test(`MD3 Tonal Spot contrast & completeness for ${a} on ${mode}`, () => {
+      const p = generateTonalSpotPalette(a, mode)
+      for (const role of [
+        'primary', 'onPrimary', 'primaryContainer', 'onPrimaryContainer',
+        'secondary', 'onSecondary', 'secondaryContainer', 'onSecondaryContainer',
+        'tertiary', 'onTertiary', 'tertiaryContainer', 'onTertiaryContainer',
+        'surface', 'surfaceContainerLowest', 'surfaceContainerLow',
+        'surfaceContainer', 'surfaceContainerHigh', 'surfaceContainerHighest',
+        'onSurface', 'onSurfaceVariant', 'outline', 'outlineVariant',
+      ]) {
+        assert.match(p[role], /^#[0-9a-f]{6}$/, `${role} is valid hex`)
+      }
+      assert.ok(contrast(p.onSurface, p.surfaceContainer) >= 4.5, 'onSurface readable on surfaceContainer')
+      assert.ok(contrast(p.onPrimary, p.primary) >= 4.5, 'onPrimary readable on primary')
+      assert.ok(contrast(p.onPrimaryContainer, p.primaryContainer) >= 4.5, 'onPrimaryContainer readable on primaryContainer')
+      assert.ok(contrast(accentText(a, mode), SURFACE[mode]) >= 4.5, 'accentText readable on default surface')
+    })
+  }
 }
+
+test('card surface backgrounds genuinely shift hue with the selected accent seed (MD3 Tonal Spot)', () => {
+  for (const mode of ['light', 'dark']) {
+    const blue = generateTonalSpotPalette('#4f98bf', mode)
+    const rose = generateTonalSpotPalette('#c4506f', mode)
+    const green = generateTonalSpotPalette('#4f9a6b', mode)
+    assert.notEqual(blue.surfaceContainer, rose.surfaceContainer, `${mode}: rose card surface differs from blue`)
+    assert.notEqual(rose.surfaceContainer, green.surfaceContainer, `${mode}: green card surface differs from rose`)
+    assert.notEqual(blue.surfaceContainerHigh, rose.surfaceContainerHigh, `${mode}: high container differs`)
+    assert.notEqual(blue.primaryContainer, rose.primaryContainer, `${mode}: primaryContainer differs`)
+    assert.notEqual(blue.tertiaryContainer, rose.tertiaryContainer, `${mode}: tertiaryContainer differs`)
+  }
+})
+
 for (const a of accents) test(`on-accent readable ${a}`, () => assert.ok(contrast(onAccent(a), a) >= 4.5))
-test('fallback for invalid colour', () => assert.equal(accentStyle('red', 'light', '#4f98bf')['--accent'], '#4f98bf'))
+
+test('fallback for invalid colour uses fallback seed and exposes complete MD3 CSS custom properties', () => {
+  const vars = accentStyle('red', 'light', '#4f98bf')
+  const expected = generateTonalSpotPalette('#4f98bf', 'light')
+  assert.equal(vars['--accent-seed'], '#4f98bf')
+  assert.equal(vars['--md-primary'], expected.primary)
+  assert.equal(vars['--md-surface-container'], expected.surfaceContainer)
+  assert.equal(vars['--md-surface-container-high'], expected.surfaceContainerHigh)
+})
+
 test('yandex url client check', () => {
   assert.equal(checkYandexUrl('https://music.yandex.ru/album/1/track/2'), null)
   assert.ok(checkYandexUrl('https://music.yandex.ru/artist/2'))

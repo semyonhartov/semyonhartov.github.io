@@ -10,6 +10,7 @@ import { AuthDialog } from './AuthDialog'
 import { Calendar } from './Calendar'
 import { DayDialog } from './DayDialog'
 import { IconMoon, IconSun } from './Icons'
+import { ViewportScrollbar } from './ScrollArea'
 
 function initialMode(): ThemeMode {
   const saved = localStorage.getItem('trackadvent-theme')
@@ -28,6 +29,7 @@ export default function App() {
   const [days, setDays] = useState<Record<string, CalendarDay>>({})
   const [loadError, setLoadError] = useState('')
   const [selected, setSelected] = useState<string | null>(() => fromHash())
+  const [activeDate, setActiveDate] = useState<string | null>(() => fromHash())
   const [mode, setMode] = useState<ThemeMode>(initialMode)
   const [session, setSession] = useState<Session | null>(null)
   const [authLoading, setAuthLoading] = useState(() => Boolean(supabase))
@@ -108,7 +110,11 @@ export default function App() {
   }, [userId])
 
   useEffect(() => {
-    const onHash = () => setSelected(fromHash())
+    const onHash = () => {
+      const next = fromHash()
+      setSelected(next)
+      if (next) setActiveDate(next)
+    }
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
@@ -125,6 +131,7 @@ export default function App() {
   const openDay = (date: string) => {
     if (date > today && !isAdmin) { notify('Этот день ещё закрыт'); return }
     history.replaceState(null, '', `#/day/${date}`)
+    setActiveDate(date)
     setSelected(date)
   }
   const closeDay = useCallback(() => {
@@ -135,11 +142,15 @@ export default function App() {
   const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   const canPrev = key(month) > startDate.slice(0, 7)
   const canNext = isAdmin || key(month) < today.slice(0, 7)
-  const style = accentStyle(null, mode, seasonAccent(today)) as CSSProperties
+  const activeAccent = (selected && days[selected]?.accent_color) || null
+  const style = accentStyle(activeAccent, mode, seasonAccent(today)) as CSSProperties
   const todayLabel = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long' }).format(new Date())
+  const modalOpen = Boolean(selected || authOpen || adminOpen)
 
   return (
     <main className="app themed" data-theme={mode} style={style}>
+      <ViewportScrollbar suppressed={modalOpen} />
+
       <header className="topbar">
         <a className="wordmark" href="/" aria-label="На главный сайт">
           <span className="mark">t.</span>
@@ -204,6 +215,7 @@ export default function App() {
         month={month}
         days={days}
         today={today}
+        selectedDate={selected ?? activeDate}
         mode={mode}
         isAdmin={isAdmin}
         canPrev={canPrev}

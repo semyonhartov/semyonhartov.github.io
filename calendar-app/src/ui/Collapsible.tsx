@@ -14,8 +14,8 @@ interface Props {
 }
 
 /**
- * Compact, smoothly animated collapsible card (CSS Grid 0fr -> 1fr + opacity transition).
- * Collapsed by default unless `defaultOpen` or controlled `open` is provided.
+ * Single-layer MD3 Tonal Spot collapsible section (CSS Grid 0fr -> 1fr + opacity transition).
+ * Eliminates nested `.card.inset` double padding so trigger and expanded form share one clean frame.
  */
 export function Collapsible({
   title,
@@ -39,7 +39,7 @@ export function Collapsible({
   }
 
   return (
-    <div className={`card inset collapsible ${isOpen ? 'is-open' : ''} ${className}`.trim()}>
+    <div className={['collapsible', isOpen && 'is-open', className].filter(Boolean).join(' ')}>
       <button
         type="button"
         className="collapsible-trigger"
@@ -53,7 +53,7 @@ export function Collapsible({
             <strong>{title}</strong>
             {badge && <span className="chip">{badge}</span>}
           </span>
-          {subtitle && <small className="muted">{subtitle}</small>}
+          {subtitle && <small className="collapsible-subtitle">{subtitle}</small>}
         </span>
         <span className="collapsible-chevron" aria-hidden="true">
           <IconChevronDown size={16} />

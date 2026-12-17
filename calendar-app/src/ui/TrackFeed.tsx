@@ -32,6 +32,7 @@ import {
   IconTrash,
   IconZoom,
 } from './Icons'
+import { ScrollArea } from './ScrollArea'
 
 interface Props {
   date: string
@@ -493,20 +494,22 @@ export function TrackFeed({
                     </span>
 
                     {hasTracklist && tracklistOpen && (
-                      <ol className="album-subtracks" data-export-ignore="true">
-                        {t.album_tracks!.map((st, idx) => (
-                          <li key={`${st.external_url}-${idx}`}>
-                            <span className="subtrack-num">{idx + 1}.</span>
-                            <a href={st.external_url} target="_blank" rel="noopener noreferrer" className="subtrack-link">
-                              <span className="subtrack-title">{st.title}</span>
-                              {st.artist && st.artist !== t.artist && <small> — {st.artist}</small>}
-                              <span className="entry-ext-icon" aria-hidden="true">
-                                <IconExternal size={11} />
-                              </span>
-                            </a>
-                          </li>
-                        ))}
-                      </ol>
+                      <ScrollArea className="subtracks-scroll" data-export-ignore="true">
+                        <ol className="album-subtracks">
+                          {t.album_tracks!.map((st, idx) => (
+                            <li key={`${st.external_url}-${idx}`}>
+                              <span className="subtrack-num">{idx + 1}.</span>
+                              <a href={st.external_url} target="_blank" rel="noopener noreferrer" className="subtrack-link">
+                                <span className="subtrack-title">{st.title}</span>
+                                {st.artist && st.artist !== t.artist && <small> — {st.artist}</small>}
+                                <span className="entry-ext-icon" aria-hidden="true">
+                                  <IconExternal size={11} />
+                                </span>
+                              </a>
+                            </li>
+                          ))}
+                        </ol>
+                      </ScrollArea>
                     )}
 
                     {!isReordering && editingId === t.id && renderEditor && (

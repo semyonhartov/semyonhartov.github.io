@@ -4,6 +4,7 @@ import { formatReleaseDate, formatTrackCount } from '../lib/tracks'
 import { checkYandexUrl } from '../lib/yandexUrl'
 import type { AlbumMeta, EntryKind, Profile, ResolvedLink, TrackMeta } from '../lib/types'
 import { IconChevronDown, IconClose, IconDisc, IconMusic } from './Icons'
+import { ScrollArea } from './ScrollArea'
 
 interface Props {
   day: string
@@ -218,11 +219,11 @@ export function TrackAdder({
       {error && <p className="alert" role="alert">{error}</p>}
 
       {results.length > 0 && (
-        <div className="pick-list">
+        <ScrollArea className="pick-scroll" viewportClassName="pick-list">
           {results.map((t) => (
             <TrackRow key={t.external_url} t={t} action="Выбрать" onClick={() => { setSelected(t); setResults([]) }} />
           ))}
-        </div>
+        </ScrollArea>
       )}
 
       {album && (
@@ -263,7 +264,7 @@ export function TrackAdder({
                 <IconChevronDown size={15} className="toggle-chevron" />
               </button>
               {showAlbumTracks && (
-                <div className="pick-list">
+                <ScrollArea className="pick-scroll" viewportClassName="pick-list">
                   {album.tracks.map((t) => (
                     <TrackRow
                       key={t.external_url}
@@ -272,7 +273,7 @@ export function TrackAdder({
                       onClick={() => { setSelected(t); setAlbum(null); setShowAlbumTracks(false) }}
                     />
                   ))}
-                </div>
+                </ScrollArea>
               )}
             </div>
           )}

@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { accentStyle, seasonAccent } from '../lib/color'
 import { ymd } from '../lib/date'
 import type { CalendarDay, ThemeMode } from '../lib/types'
@@ -11,6 +11,7 @@ interface Props {
   month: Date
   days: Record<string, CalendarDay>
   today: string
+  selectedDate?: string | null
   mode: ThemeMode
   isAdmin: boolean
   canPrev: boolean
@@ -19,11 +20,120 @@ interface Props {
   onOpen: (date: string) => void
 }
 
-export function Calendar({ month, days, today, mode, isAdmin, canPrev, canNext, onMonth, onOpen }: Props) {
+/** Returns 0..6 (Mon..Sun) weekday column index for a YYYY-MM-DD date string. */
+function weekdayColumnOf(date: string): number {
+  const [y, m, d] = date.split('-').map(Number)
+  return (new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7
+}
+
+export function Calendar({
+  month,
+  days,
+  today,
+  selectedDate = null,
+  mode,
+  isAdmin,
+  canPrev,
+  canNext,
+  onMonth,
+  onOpen,
+}: Props) {
   const y = month.getFullYear(), m = month.getMonth()
+  const monthPrefix = `${y}-${String(m + 1).padStart(2, '0')}-`
   const offset = (new Date(y, m, 1).getDay() + 6) % 7
   const length = new Date(y, m + 1, 0).getDate()
   const cells: (number | null)[] = [...Array(offset).fill(null), ...Array.from({ length }, (_, i) => i + 1)]
+
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const panGuardRef = useRef<{ startLeft: number; moved: boolean }>({ startLeft: 0, moved: false })
+  const [scrollHint, setScrollHint] = useState({ canLeft: false, canRight: false, ratio: 0, thumbRatio: 1 })
+
+  const updateScrollState = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const max = el.scrollWidth - el.clientWidth
+    if (max <= 4) {
+      setScrollHint({ canLeft: false, canRight: false, ratio: 0, thumbRatio: 1 })
+      return
+    }
+    const left = el.scrollLeft
+    setScrollHint({
+      canLeft: left > 4,
+      canRight: left < max - 4,
+      ratio: Math.min(1, Math.max(0, left / max)),
+      thumbRatio: Math.min(1, Math.max(0.25, el.clientWidth / el.scrollWidth)),
+    })
+  }, [])
+
+  // Keep horizontal scroll indicator in sync on mobile resize and touch scrolling
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    updateScrollState()
+    const onScroll = () => {
+      if (Math.abs(el.scrollLeft - panGuardRef.current.startLeft) > 6) {
+        panGuardRef.current.moved = true
+      }
+      updateScrollState()
+    }
+    el.addEventListener('scroll', onScroll, { passive: true })
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateScrollState) : null
+    ro?.observe(el)
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      ro?.disconnect()
+    }
+  }, [updateScrollState, y, m])
+
+  // On mobile (4-column horizontal viewport), center the selected day (or today) column when month/selection changes
+  const focusDate = selectedDate?.startsWith(monthPrefix)
+    ? selectedDate
+    : today.startsWith(monthPrefix)
+      ? today
+      : null
+
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || !focusDate) return
+    const max = el.scrollWidth - el.clientWidth
+    if (max <= 4) return
+    const col = weekdayColumnOf(focusDate)
+    const headerCells = el.querySelectorAll<HTMLElement>('.weekday')
+    const targetHeader = headerCells[col]
+    if (!targetHeader) return
+    const colLeft = targetHeader.offsetLeft
+    const colRight = colLeft + targetHeader.offsetWidth
+    if (colLeft < el.scrollLeft + 4 || colRight > el.scrollLeft + el.clientWidth - 4) {
+      const desired = Math.min(max, Math.max(0, colLeft - targetHeader.offsetWidth * 1.1))
+      el.scrollTo({ left: desired, behavior: 'smooth' })
+    }
+  }, [focusDate, y, m])
+
+  function onPointerDown(e: ReactPointerEvent<HTMLDivElement>) {
+    const el = scrollRef.current
+    if (!el) return
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    panGuardRef.current = { startLeft: el.scrollLeft, moved: false }
+  }
+
+  function handleDayClick(date: string) {
+    if (panGuardRef.current.moved) {
+      panGuardRef.current.moved = false
+      return
+    }
+    onOpen(date)
+  }
+
+  function scrollColumns(direction: -1 | 1) {
+    const el = scrollRef.current
+    if (!el) return
+    const step = Math.max(120, el.clientWidth * 0.72) * direction
+    el.scrollBy({ left: step, behavior: 'smooth' })
+  }
+
+  const isScrollableMobile = scrollHint.thumbRatio < 0.98
+  const thumbWidthPct = Math.round(scrollHint.thumbRatio * 100)
+  const thumbLeftPct = Math.round(scrollHint.ratio * (100 - thumbWidthPct))
 
   return (
     <section className="calendar card" aria-label="Календарь месяца">
@@ -41,37 +151,98 @@ export function Calendar({ month, days, today, mode, isAdmin, canPrev, canNext, 
           </button>
         </div>
       </div>
-      <div className="calendar-grid" role="grid">
-        {WEEKDAYS.map((d) => <div className="weekday" key={d} role="columnheader">{d}</div>)}
-        {cells.map((day, i) => {
-          if (!day) return <div key={i} className="day empty" aria-hidden="true" />
-          const date = ymd(y, m, day)
-          const info = days[date]
-          const locked = date > today && !isAdmin
-          const future = date > today
-          const custom = !!info?.accent_color
-          const icon = info?.special_icon
-          const style = custom ? (accentStyle(info.accent_color, mode, seasonAccent(date)) as CSSProperties) : undefined
-          const cls = ['day', 'themed', date === today && 'is-today', future && 'is-future', custom && 'has-accent', icon && 'has-icon'].filter(Boolean).join(' ')
-          return (
-            <button
-              type="button"
-              key={i}
-              style={style}
-              className={cls}
-              onClick={() => onOpen(date)}
-              aria-label={`${day} ${MONTHS[m]}${info?.theme_title && !locked ? ': ' + info.theme_title : ''}${locked ? ', закрыто' : ''}`}
-            >
-              <span className="day-mark">{icon || day}</span>
-              {locked && (
-                <span className="lock" aria-hidden="true">
-                  <IconLock size={12} />
-                </span>
-              )}
-            </button>
-          )
-        })}
+
+      <div
+        className={[
+          'calendar-viewport',
+          scrollHint.canLeft && 'can-scroll-left',
+          scrollHint.canRight && 'can-scroll-right',
+        ].filter(Boolean).join(' ')}
+      >
+        <div
+          ref={scrollRef}
+          className="calendar-scroll"
+          onPointerDown={onPointerDown}
+        >
+          <div className="calendar-grid" role="grid">
+            {WEEKDAYS.map((d, idx) => (
+              <div className="weekday" key={d} role="columnheader" data-col={idx}>
+                {d}
+              </div>
+            ))}
+            {cells.map((day, i) => {
+              const colIdx = i % 7
+              if (!day) return <div key={i} className="day empty" data-col={colIdx} aria-hidden="true" />
+              const date = ymd(y, m, day)
+              const info = days[date]
+              const locked = date > today && !isAdmin
+              const future = date > today
+              const isSelected = selectedDate === date
+              const custom = !!info?.accent_color
+              const icon = info?.special_icon
+              const style = custom ? (accentStyle(info.accent_color, mode, seasonAccent(date)) as CSSProperties) : undefined
+              const cls = [
+                'day',
+                'themed',
+                date === today && 'is-today',
+                isSelected && 'is-selected',
+                future && 'is-future',
+                custom && 'has-accent',
+                icon && 'has-icon',
+              ].filter(Boolean).join(' ')
+              return (
+                <button
+                  type="button"
+                  key={i}
+                  data-col={colIdx}
+                  data-date={date}
+                  style={style}
+                  className={cls}
+                  aria-current={date === today ? 'date' : undefined}
+                  aria-pressed={isSelected || undefined}
+                  onClick={() => handleDayClick(date)}
+                  aria-label={`${day} ${MONTHS[m]}${info?.theme_title && !locked ? ': ' + info.theme_title : ''}${locked ? ', закрыто' : ''}`}
+                >
+                  <span className="day-mark">{icon || day}</span>
+                  {locked && (
+                    <span className="lock" aria-hidden="true">
+                      <IconLock size={12} />
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+        </div>
       </div>
+
+      <div className="calendar-mobile-bar" aria-hidden={!isScrollableMobile}>
+        <button
+          type="button"
+          className="cal-pan-chip"
+          disabled={!scrollHint.canLeft}
+          onClick={() => scrollColumns(-1)}
+          aria-label="Прокрутить дни недели влево"
+        >
+          ← ПН–СР
+        </button>
+        <div className="cal-scroll-pill" aria-hidden="true">
+          <span
+            className="cal-scroll-thumb"
+            style={{ width: `${thumbWidthPct}%`, left: `${thumbLeftPct}%` }}
+          />
+        </div>
+        <button
+          type="button"
+          className="cal-pan-chip"
+          disabled={!scrollHint.canRight}
+          onClick={() => scrollColumns(1)}
+          aria-label="Прокрутить дни недели вправо"
+        >
+          ЧТ–ВС →
+        </button>
+      </div>
+
       <div className="calendar-foot">
         <span><i className="legend-today" />Сегодня</span>
         <span><IconLock size={12} />Скоро</span>

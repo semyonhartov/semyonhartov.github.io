@@ -21,8 +21,9 @@ interface Props {
 
 /**
  * Independent shareable day header positioned above the track feed.
- * The subtle PNG download icon sits in the bottom-right corner of the card and is marked
- * `data-export-ignore="true"` so the exported PNG captures solely the editorial day header.
+ * The subtle PNG download icon shares the bottom horizontal row alongside the text (never occupying
+ * an empty extra row and never overlapping text), and carries `data-export-ignore="true"` so exported
+ * PNGs contain solely the editorial day header with exact MD3 Tonal Spot surfaces.
  */
 export function DayShareCard({
   date,
@@ -53,6 +54,21 @@ export function DayShareCard({
     }
   }
 
+  const downloadControl = title && !loading ? (
+    <span className="day-share-corner" data-export-ignore="true">
+      <button
+        type="button"
+        className="action-icon-btn share-corner-btn"
+        onClick={handleExport}
+        disabled={exporting}
+        title="Скачать карточку дня в PNG"
+        aria-label="Скачать карточку дня в PNG"
+      >
+        <IconDownload size={15} />
+      </button>
+    </span>
+  ) : null
+
   return (
     <article
       ref={shareRef}
@@ -80,8 +96,14 @@ export function DayShareCard({
           <div className="day-share-heading">
             {icon && <span className="day-share-icon" aria-hidden="true">{icon}</span>}
             <h2 className="day-share-title">{title}</h2>
+            {!description && downloadControl}
           </div>
-          {description && <p className="day-share-desc">{description}</p>}
+          {description && (
+            <div className="day-share-bottom">
+              <p className="day-share-desc">{description}</p>
+              {downloadControl}
+            </div>
+          )}
         </div>
       ) : (
         <div className="day-share-body">
@@ -89,21 +111,6 @@ export function DayShareCard({
             {error ? 'День недоступен' : closedFuture ? 'Этот день ещё закрыт' : 'Тема дня'}
           </h2>
           {error && <p className="day-share-desc">{error}</p>}
-        </div>
-      )}
-
-      {title && !loading && (
-        <div className="day-share-corner" data-export-ignore="true">
-          <button
-            type="button"
-            className="action-icon-btn share-corner-btn"
-            onClick={handleExport}
-            disabled={exporting}
-            title="Скачать карточку дня в PNG"
-            aria-label="Скачать карточку дня в PNG"
-          >
-            <IconDownload size={15} />
-          </button>
         </div>
       )}
     </article>

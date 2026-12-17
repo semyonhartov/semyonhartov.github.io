@@ -1,18 +1,22 @@
+import { generateTonalSpotPalette, isHex, type TonalSpotPalette } from './color'
+import type { ThemeMode } from './types'
+
 /**
  * High-DPI Canvas 2D PNG exporter for standalone shareable blocks:
  * - Shareable Day Header (`DayShareCard`)
  * - Individual User Track Group cards (`TrackFeed`)
  *
- * Skips all interactive controls marked with `data-export-ignore="true"`, preserves web fonts
- * (`Unbounded` + `Onest` via `document.fonts.ready`), renders inline SVG icons at vector sharpness,
- * and handles external cover artwork with a safe non-tainting fallback.
+ * Renders the exact Material Design 3 Tonal Spot surfaces, containers, outlines, and text tones
+ * derived from the active accent color, skips all interface-only controls (`[data-export-ignore="true"]`,
+ * including custom scrollbars and action buttons), preserves Cyrillic web fonts (`Unbounded` + `Onest`),
+ * and renders inline SVG icons at vector sharpness.
  */
 
 export interface ShareExportOptions {
   /** Optional subtle editorial footer appended to user-group exports (e.g. date + day theme). */
   footerLeft?: string
   footerRight?: string
-  /** Optional top accent stripe (defaults to true for day cards, subtle for group cards). */
+  /** Optional top accent stripe (defaults to true). */
   topStripe?: boolean
 }
 
@@ -129,11 +133,11 @@ async function loadCorsImage(src: string): Promise<HTMLImageElement | null> {
   })
 }
 
-async function renderSvgToImage(svg: SVGSVGElement, width: number, height: number): Promise<HTMLImageElement | null> {
+async function renderSvgToImage(svg: SVGSVGElement, width: number, height: number, fallbackColor: string): Promise<HTMLImageElement | null> {
   try {
     const clone = svg.cloneNode(true) as SVGSVGElement
     const cs = getComputedStyle(svg)
-    const color = cs.color || '#5d7280'
+    const color = cs.color || fallbackColor
     clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
     clone.setAttribute('width', String(Math.max(1, Math.round(width * 3))))
     clone.setAttribute('height', String(Math.max(1, Math.round(height * 3))))
@@ -150,20 +154,27 @@ async function renderSvgToImage(svg: SVGSVGElement, width: number, height: numbe
   }
 }
 
-function drawCoverFallback(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number, accent: string, mode: 'light' | 'dark') {
+function drawCoverFallback(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  palette: TonalSpotPalette,
+) {
   ctx.save()
   roundedRect(ctx, x, y, w, h, r)
-  ctx.fillStyle = mode === 'dark' ? '#2b434f' : '#e6f0f6'
+  ctx.fillStyle = palette.secondaryContainer
   ctx.fill()
-  ctx.strokeStyle = accent + '55'
+  ctx.strokeStyle = palette.outlineVariant
   ctx.lineWidth = 1
   ctx.stroke()
 
-  // Minimal vector eighth-note glyph in the center
   const cx = x + w / 2
   const cy = y + h / 2
-  ctx.strokeStyle = accent
-  ctx.fillStyle = accent
+  ctx.strokeStyle = palette.onSecondaryContainer
+  ctx.fillStyle = palette.onSecondaryContainer
   ctx.lineWidth = 1.8
   ctx.beginPath()
   ctx.arc(cx - 3, cy + 4, 3, 0, Math.PI * 2)
@@ -195,14 +206,18 @@ export async function renderShareElementToBlob(el: HTMLElement, options: ShareEx
 
   const rootRect = el.getBoundingClientRect()
   const rootStyle = getComputedStyle(el)
-  const padTop = parseFloat(rootStyle.paddingTop) || 18
+  const padTop = parseFloat(rootStyle.paddingTop) || 16
   const padBottom = parseFloat(rootStyle.paddingBottom) || padTop
-  const padLeft = parseFloat(rootStyle.paddingLeft) || 18
+  const padLeft = parseFloat(rootStyle.paddingLeft) || 16
   const padRight = parseFloat(rootStyle.paddingRight) || padLeft
 
   const width = Math.max(260, Math.round(rootRect.width))
+  const mode: ThemeMode = el.dataset.mode === 'dark' ? 'dark' : 'light'
+  const rawSeed = el.dataset.accent || rootStyle.getPropertyValue('--accent-seed').trim() || '#4f98bf'
+  const palette = generateTonalSpotPalette(isHex(rawSeed) ? rawSeed : '#4f98bf', mode)
+  const isDayCard = el.dataset.shareCard === 'true'
 
-  // Measure the true bottom of visible, non-ignored content so ignored corner buttons leave zero blank trailing space.
+  // Measure the true bottom of visible, non-ignored content so ignored corner buttons leave zero blank space.
   const htmlChildren = Array.from(el.querySelectorAll<HTMLElement>('*')).filter(
     (c) => !isExportIgnored(c, el) && !isAncestorHidden(c, el) && !isHidden(c),
   )
@@ -242,7 +257,7 @@ export async function renderShareElementToBlob(el: HTMLElement, options: ShareEx
 
   const hasFooter = Boolean(options.footerLeft || options.footerRight)
   const footerHeight = hasFooter ? 34 : 0
-  const height = Math.max(110, measuredHeight) + footerHeight
+  const height = Math.max(108, measuredHeight) + footerHeight
 
   // Render at >= 3x DPI (at least ~1440px wide for crisp social media uploads)
   const scale = Math.min(4, Math.max(3, Math.ceil(1440 / width)))
@@ -255,30 +270,52 @@ export async function renderShareElementToBlob(el: HTMLElement, options: ShareEx
 
   ctx.scale(scale, scale)
 
-  const rootRadius = Math.max(16, parseRadius(rootStyle.borderTopLeftRadius, width, height))
-  const accent = el.dataset.accent || rootStyle.getPropertyValue('--accent').trim() || '#4f98bf'
-  const mode: 'light' | 'dark' = el.dataset.mode === 'dark' ? 'dark' : 'light'
+  const rootRadius = Math.max(14, parseRadius(rootStyle.borderTopLeftRadius, width, height))
 
   ctx.save()
   roundedRect(ctx, 0, 0, width, height, rootRadius)
   ctx.clip()
 
-  // 1) Root card surface + subtle editorial accent glow
-  ctx.fillStyle = isTransparent(rootStyle.backgroundColor)
-    ? (mode === 'dark' ? '#22343e' : '#ffffff')
-    : rootStyle.backgroundColor
+  // 1) Root MD3 Tonal Spot card surface (opaque, exact match to live CSS token role)
+  const baseFill = !isTransparent(rootStyle.backgroundColor)
+    ? rootStyle.backgroundColor
+    : (isDayCard ? palette.surfaceContainerHigh : palette.surfaceContainerLow)
+  ctx.fillStyle = baseFill
   ctx.fillRect(0, 0, width, height)
 
-  const glow = ctx.createRadialGradient(width * 0.88, height * 0.08, 4, width * 0.88, height * 0.08, Math.max(width, height) * 0.78)
-  glow.addColorStop(0, accent + (mode === 'dark' ? '3c' : '24'))
-  glow.addColorStop(0.55, accent + (mode === 'dark' ? '14' : '0b'))
-  glow.addColorStop(1, accent + '00')
-  ctx.fillStyle = glow
+  // Subtle MD3 Tonal Spot radial ambient wash (primaryContainer in top-right, tertiaryContainer whisper in bottom-left)
+  const primaryGlow = ctx.createRadialGradient(
+    width * 0.9,
+    height * 0.08,
+    4,
+    width * 0.9,
+    height * 0.08,
+    Math.max(width, height) * 0.76,
+  )
+  primaryGlow.addColorStop(0, palette.primaryContainer + (mode === 'dark' ? '66' : '88'))
+  primaryGlow.addColorStop(0.58, palette.primaryContainer + (mode === 'dark' ? '1f' : '29'))
+  primaryGlow.addColorStop(1, palette.primaryContainer + '00')
+  ctx.fillStyle = primaryGlow
   ctx.fillRect(0, 0, width, height)
+
+  if (isDayCard) {
+    const tertiaryGlow = ctx.createRadialGradient(
+      width * 0.08,
+      height * 0.95,
+      4,
+      width * 0.08,
+      height * 0.95,
+      Math.max(width, height) * 0.62,
+    )
+    tertiaryGlow.addColorStop(0, palette.tertiaryContainer + (mode === 'dark' ? '38' : '4a'))
+    tertiaryGlow.addColorStop(1, palette.tertiaryContainer + '00')
+    ctx.fillStyle = tertiaryGlow
+    ctx.fillRect(0, 0, width, height)
+  }
 
   if (options.topStripe !== false) {
-    ctx.fillStyle = accent
-    ctx.fillRect(0, 0, width, 4.5)
+    ctx.fillStyle = palette.primary
+    ctx.fillRect(0, 0, width, 4)
   }
 
   // 2) Styled HTML boxes & cover images strictly inside `el` (excluding [data-export-ignore])
@@ -313,12 +350,12 @@ export async function renderShareElementToBlob(el: HTMLElement, options: ShareEx
         ctx.drawImage(loaded, x, y, r.width, r.height)
         ctx.restore()
       } else {
-        drawCoverFallback(ctx, x, y, r.width, r.height, rad, accent, mode)
+        drawCoverFallback(ctx, x, y, r.width, r.height, rad, palette)
       }
     }
   }
 
-  // 3) Inline SVG icons inside non-ignored elements (empty cover placeholders, delegated badge icon, etc.)
+  // 3) Inline SVG icons inside non-ignored elements
   const svgs = Array.from(el.querySelectorAll('svg')).filter(
     (s) => !isExportIgnored(s, el) && !isAncestorHidden(s, el) && !isHidden(s),
   )
@@ -328,16 +365,16 @@ export async function renderShareElementToBlob(el: HTMLElement, options: ShareEx
     const x = r.left - rootRect.left
     const y = r.top - rootRect.top
     if (y >= measuredHeight) continue
-    const img = await renderSvgToImage(svg, r.width, r.height)
+    const img = await renderSvgToImage(svg, r.width, r.height, palette.onSurfaceVariant)
     if (img) ctx.drawImage(img, x, y, r.width, r.height)
   }
 
-  // 4) Text nodes preserving exact browser line breaks, Cyrillic typography (`Unbounded` / `Onest`), and contrast colors
+  // 4) Text nodes preserving exact browser line breaks, Cyrillic typography (`Unbounded` / `Onest`), and MD3 contrast colors
   for (const { parent, lines } of textEntries) {
     const cs = getComputedStyle(parent)
     const fontSize = parseFloat(cs.fontSize) || 15
     ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${fontSize}px ${cs.fontFamily}`
-    ctx.fillStyle = cs.color
+    ctx.fillStyle = cs.color || palette.onSurface
     ctx.textBaseline = 'middle'
     if ('letterSpacing' in ctx) {
       ;(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing =
@@ -350,20 +387,21 @@ export async function renderShareElementToBlob(el: HTMLElement, options: ShareEx
     }
   }
 
-  // 5) Optional editorial context footer for exported user track groups
+  // 5) Optional MD3 tonal editorial context footer for exported user track groups
   if (hasFooter) {
     const fy = measuredHeight
-    ctx.strokeStyle = mode === 'dark' ? '#3a5460' : '#d3e2ea'
+    ctx.fillStyle = palette.surfaceContainer
+    ctx.fillRect(0, fy, width, footerHeight)
+
+    ctx.strokeStyle = palette.outlineVariant
     ctx.lineWidth = 1
     ctx.beginPath()
-    ctx.moveTo(padLeft, fy + 0.5)
-    ctx.lineTo(width - padRight, fy + 0.5)
+    ctx.moveTo(0, fy + 0.5)
+    ctx.lineTo(width, fy + 0.5)
     ctx.stroke()
 
-    const mutedColor = mode === 'dark' ? '#a9bdc7' : '#5d7280'
     const fontFamily = rootStyle.fontFamily || "'Onest', sans-serif"
     ctx.font = `600 11px ${fontFamily}`
-    ctx.fillStyle = mutedColor
     ctx.textBaseline = 'middle'
     if ('letterSpacing' in ctx) {
       ;(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = '0px'
@@ -372,16 +410,18 @@ export async function renderShareElementToBlob(el: HTMLElement, options: ShareEx
     const rightText = options.footerRight ?? ''
     const rightWidth = rightText ? ctx.measureText(rightText).width : 0
     if (rightText) {
+      ctx.fillStyle = palette.primary
       ctx.fillText(rightText, width - padRight - rightWidth, fy + footerHeight * 0.52)
     }
     if (options.footerLeft) {
+      ctx.fillStyle = palette.onSurfaceVariant
       const avail = width - padLeft - padRight - (rightWidth ? rightWidth + 14 : 0)
       const leftText = truncateToWidth(ctx, options.footerLeft, avail)
       ctx.fillText(leftText, padLeft, fy + footerHeight * 0.52)
     }
   }
 
-  // 6) Crisp outer card border
+  // 6) Crisp outer MD3 outline-variant border
   const rootBorderWidth = Math.max(1, parseFloat(rootStyle.borderRightWidth) || 1)
   roundedRect(
     ctx,
@@ -392,9 +432,9 @@ export async function renderShareElementToBlob(el: HTMLElement, options: ShareEx
     Math.max(0, rootRadius - rootBorderWidth / 2),
   )
   ctx.lineWidth = rootBorderWidth
-  ctx.strokeStyle = isTransparent(rootStyle.borderRightColor)
-    ? (mode === 'dark' ? '#3a5460' : '#d3e2ea')
-    : rootStyle.borderRightColor
+  ctx.strokeStyle = !isTransparent(rootStyle.borderRightColor)
+    ? rootStyle.borderRightColor
+    : palette.outlineVariant
   ctx.stroke()
 
   ctx.restore()

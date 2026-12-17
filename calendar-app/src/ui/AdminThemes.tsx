@@ -3,6 +3,7 @@ import { errorMessage, rpc } from '../lib/api'
 import { supabase } from '../lib/supabase'
 import type { Theme } from '../lib/types'
 import { Modal } from './Modal'
+import { ScrollArea } from './ScrollArea'
 
 type Draft = { id: string | null; title: string; description: string; weight: number; is_active: boolean; can_repeat_next_month: boolean }
 const EMPTY: Draft = { id: null, title: '', description: '', weight: 1, is_active: true, can_repeat_next_month: false }
@@ -83,26 +84,28 @@ export function AdminThemes({ onClose, onChanged, notify }: Props) {
             <button type="button" className="btn" onClick={() => select(null)}>Новая тема</button>
           </div>
           {loading ? <p className="muted">Загрузка…</p> : (
-            <ul className="theme-grid">
-              {visible.map((t) => (
-                <li key={t.id}>
-                  <button className={`theme-card ${draft.id === t.id ? 'on' : ''} ${t.is_active ? '' : 'off'}`} onClick={() => select(t)}>
-                    <strong>{t.title}</strong>
-                    {t.description && <small>{t.description}</small>}
-                    <span className="meta">
-                      <span className="chip">вес {t.weight}</span>
-                      <span className={`chip ${t.is_active ? 'ok' : ''}`}>{t.is_active ? 'активна' : 'выключена'}</span>
-                      {!!usage[t.id] && <span className="chip">дней: {usage[t.id]}</span>}
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {!visible.length && <li className="muted">Ничего не найдено</li>}
-            </ul>
+            <ScrollArea className="theme-scroll">
+              <ul className="theme-grid">
+                {visible.map((t) => (
+                  <li key={t.id}>
+                    <button type="button" className={`theme-card ${draft.id === t.id ? 'on' : ''} ${t.is_active ? '' : 'off'}`} onClick={() => select(t)}>
+                      <strong>{t.title}</strong>
+                      {t.description && <small>{t.description}</small>}
+                      <span className="meta">
+                        <span className="chip">вес {t.weight}</span>
+                        <span className={`chip ${t.is_active ? 'ok' : ''}`}>{t.is_active ? 'активна' : 'выключена'}</span>
+                        {!!usage[t.id] && <span className="chip">дней: {usage[t.id]}</span>}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {!visible.length && <li className="muted">Ничего не найдено</li>}
+              </ul>
+            </ScrollArea>
           )}
         </div>
 
-        <form className="card inset compact-stack admin-editor" onSubmit={(e) => { e.preventDefault(); void save() }}>
+        <form className="compact-stack admin-editor" onSubmit={(e) => { e.preventDefault(); void save() }}>
           <h3>{draft.id ? 'Редактирование темы' : 'Новая тема'}</h3>
           <ThemePreview title={draft.title} description={draft.description} active={draft.is_active} />
           <label className="field"><span>Название</span>
