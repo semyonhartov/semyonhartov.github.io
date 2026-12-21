@@ -18,6 +18,7 @@ export function fromHash(): string | null {
 export const pad = (n: number) => String(n).padStart(2, '0')
 export const ymd = (y: number, m0: number, d: number) => `${y}-${pad(m0 + 1)}-${pad(d)}`
 export const monthStart = (d: Date) => ymd(d.getFullYear(), d.getMonth(), 1)
+export const monthEnd = (d: Date) => ymd(d.getFullYear(), d.getMonth(), new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())
 export function formatLongDate(date: string) {
   return new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(`${date}T12:00:00Z`))
 }

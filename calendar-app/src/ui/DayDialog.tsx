@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { dayTonalSpotStyle, isHex, seasonAccent } from '../lib/color'
 import { errorMessage, rpc } from '../lib/api'
 import { configured } from '../lib/supabase'
-import { applyGroupOrder } from '../lib/tracks'
+import { applyGroupOrder, firstAvailableUserCover } from '../lib/tracks'
 import type { CalendarDay, DayDetail, Profile, ThemeMode, Track } from '../lib/types'
 import { Collapsible } from './Collapsible'
 import { CoverLightbox } from './CoverLightbox'
@@ -66,6 +66,22 @@ export function DayDialog({
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set())
   const [lightbox, setLightbox] = useState<{ url: string; title: string; artist: string | null } | null>(null)
 
+  const onDayChangedRef = useRef(onDayChanged)
+  onDayChangedRef.current = onDayChanged
+  const userIdRef = useRef(userId)
+  userIdRef.current = userId
+
+  const syncDayMeta = useCallback((d: DayDetail) => {
+    onDayChangedRef.current({
+      day_date: d.day_date,
+      theme_title: d.theme_title,
+      theme_description: d.theme_description,
+      special_icon: d.special_icon,
+      accent_color: d.accent_color,
+      user_cover_url: firstAvailableUserCover(d.tracks, userIdRef.current),
+    })
+  }, [])
+
   const load = useCallback(async () => {
     setLoading(true)
     try {
@@ -85,10 +101,11 @@ export function DayDialog({
     try {
       const data = await rpc<DayDetail>('get_day', { p_day_date: date })
       setDay((prev) => (prev ? { ...prev, tracks: data.tracks } : data))
+      syncDayMeta(data)
     } catch (e) {
       setActionError(errorMessage(e))
     }
-  }, [date])
+  }, [date, syncDayMeta])
 
   useEffect(() => {
     setDay(null)
@@ -114,7 +131,7 @@ export function DayDialog({
       const fresh = await rpc<DayDetail>('get_day', { p_day_date: date })
       setDay(fresh)
       setDraft(toDraft(fresh))
-      onDayChanged(fresh)
+      syncDayMeta(fresh)
       notify('День сохранён')
     } catch (e) {
       setEditorError(errorMessage(e))
@@ -130,7 +147,7 @@ export function DayDialog({
       const fresh = await rpc<DayDetail>('get_day', { p_day_date: date })
       setDay(fresh)
       setDraft(toDraft(fresh))
-      onDayChanged(fresh)
+      syncDayMeta(fresh)
     } catch (e) {
       setEditorError(errorMessage(e))
     } finally {
@@ -171,8 +188,13 @@ export function DayDialog({
 
   async function saveOrder(_groupKey: string, orderedIds: string[]) {
     setActionError('')
-    // Reflect the updated order optimistically right away, then persist in PostgreSQL and re-sync.
-    setDay((prev) => (prev ? { ...prev, tracks: applyGroupOrder(prev.tracks, orderedIds) } : prev))
+    // Reflect the updated order optimistically right away (including single-day cover), then persist in PostgreSQL.
+    setDay((prev) => {
+      if (!prev) return prev
+      const nextTracks = applyGroupOrder(prev.tracks, orderedIds)
+      syncDayMeta({ ...prev, tracks: nextTracks })
+      return { ...prev, tracks: nextTracks }
+    })
     try {
       await rpc('reorder_user_tracks', { p_day_date: date, p_track_ids: orderedIds })
       await reloadTracks()

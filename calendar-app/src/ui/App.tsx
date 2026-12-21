@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import type { Session } from '@supabase/supabase-js'
 import { globalAccentStyle, seasonAccent } from '../lib/color'
 import { errorMessage, rpc } from '../lib/api'
-import { fromHash, moscowToday, monthStart } from '../lib/date'
+import { fromHash, moscowToday, monthEnd, monthStart } from '../lib/date'
 import { configured, supabase } from '../lib/supabase'
-import type { CalendarDay, Profile, ThemeMode } from '../lib/types'
+import { buildUserCoversByDay } from '../lib/tracks'
+import type { CalendarCoverRow, CalendarDay, Profile, ThemeMode } from '../lib/types'
 import { AdminThemes } from './AdminThemes'
 import { AuthDialog } from './AuthDialog'
 import { Calendar } from './Calendar'
@@ -41,6 +42,9 @@ export default function App() {
   const [notice, setNotice] = useState('')
   const [noticeClosing, setNoticeClosing] = useState(false)
   const noticeTimers = useRef<{ fade?: number; clear?: number }>({})
+  const monthReqRef = useRef(0)
+  const prevUserIdRef = useRef<string | null>(null)
+  const userId = session?.user.id ?? null
 
   const notify = useCallback((m: string) => {
     if (noticeTimers.current.fade) window.clearTimeout(noticeTimers.current.fade)
@@ -56,13 +60,54 @@ export default function App() {
 
   const loadMonth = useCallback(async () => {
     if (!supabase) return
+    const reqId = ++monthReqRef.current
+    const firstDay = monthStart(month)
+    const lastDay = monthEnd(month)
     try {
-      const data = await rpc<CalendarDay[] | { days: CalendarDay[] }>('get_calendar_month_date', { p_month_date: monthStart(month) })
+      const data = await rpc<CalendarDay[] | { days: CalendarDay[] }>('get_calendar_month_date', { p_month_date: firstDay })
+      if (reqId !== monthReqRef.current) return
       const rows = Array.isArray(data) ? data : data?.days ?? []
-      setDays(Object.fromEntries(rows.map((d) => [d.day_date, d])))
+      const hasServerUserCovers = rows.some((d) => Object.prototype.hasOwnProperty.call(d, 'user_cover_url'))
+
+      let coversByDay: Record<string, string> | null = null
+      if (!hasServerUserCovers && userId) {
+        // Fallback when live SQL migration #6 is not yet applied: one single batched, RLS-respecting
+        // projection of ONLY the minimal fields required for the currently authenticated user's covers.
+        const { data: coverRows, error: coverErr } = await supabase
+          .from('tracks')
+          .select('id, day_date, user_id, kind, cover_url, sort_order, created_at, requested_by_nickname')
+          .eq('user_id', userId)
+          .is('requested_by_nickname', null)
+          .gte('day_date', firstDay)
+          .lte('day_date', lastDay)
+          .order('day_date', { ascending: true })
+          .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+        if (reqId !== monthReqRef.current) return
+        if (!coverErr && Array.isArray(coverRows)) {
+          coversByDay = buildUserCoversByDay(coverRows as CalendarCoverRow[], userId)
+        }
+      }
+
+      const normalized = rows.map((d): CalendarDay => ({
+        day_date: d.day_date,
+        theme_title: d.theme_title,
+        theme_description: d.theme_description,
+        special_icon: d.special_icon,
+        accent_color: d.accent_color,
+        user_cover_url: !userId
+          ? null
+          : hasServerUserCovers
+            ? (d.user_cover_url ?? null)
+            : (coversByDay?.[d.day_date] ?? null),
+      }))
+      setDays(Object.fromEntries(normalized.map((d) => [d.day_date, d])))
       setLoadError('')
-    } catch (e) { setLoadError(errorMessage(e)) }
-  }, [month])
+    } catch (e) {
+      if (reqId === monthReqRef.current) setLoadError(errorMessage(e))
+    }
+  }, [month, userId])
 
   useEffect(() => {
     if (!supabase) { setAuthLoading(false); return }
@@ -87,9 +132,21 @@ export default function App() {
     }
   }, [])
 
-  useEffect(() => { void loadMonth() }, [loadMonth, session])
+  // Load calendar + authenticated user covers automatically as soon as auth state resolves,
+  // and refresh automatically whenever the month or authenticated user ID changes.
+  useEffect(() => {
+    if (authLoading) return
+    if (prevUserIdRef.current !== userId) {
+      prevUserIdRef.current = userId
+      setDays((prev) => {
+        const entries = Object.entries(prev)
+        if (!entries.length) return prev
+        return Object.fromEntries(entries.map(([k, d]) => [k, { ...d, user_cover_url: null }]))
+      })
+    }
+    void loadMonth()
+  }, [authLoading, loadMonth, userId])
 
-  const userId = session?.user.id ?? null
   useEffect(() => {
     if (!supabase || !userId) {
       setIsAdmin(false)
@@ -146,6 +203,20 @@ export default function App() {
   const closeDay = useCallback(() => {
     history.replaceState(null, '', '#/')
     setSelected(null)
+  }, [])
+
+  const handleDayChanged = useCallback((d: CalendarDay) => {
+    setDays((prev) => ({
+      ...prev,
+      [d.day_date]: {
+        day_date: d.day_date,
+        theme_title: d.theme_title,
+        theme_description: d.theme_description,
+        special_icon: d.special_icon,
+        accent_color: d.accent_color,
+        user_cover_url: d.user_cover_url !== undefined ? d.user_cover_url : (prev[d.day_date]?.user_cover_url ?? null),
+      },
+    }))
   }, [])
 
   const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
@@ -246,16 +317,7 @@ export default function App() {
           onClose={closeDay}
           onNeedAuth={() => setAuthOpen(true)}
           onProfile={(nickname) => setProfile({ nickname })}
-          onDayChanged={(d) => setDays((prev) => ({
-            ...prev,
-            [d.day_date]: {
-              day_date: d.day_date,
-              theme_title: d.theme_title,
-              theme_description: d.theme_description,
-              special_icon: d.special_icon,
-              accent_color: d.accent_color,
-            },
-          }))}
+          onDayChanged={handleDayChanged}
           notify={notify}
         />
       )}

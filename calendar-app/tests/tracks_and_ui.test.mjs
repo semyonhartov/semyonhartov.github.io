@@ -11,6 +11,8 @@ await build({
     contents: `
       export {
         groupTracksByAuthor,
+        firstAvailableUserCover,
+        buildUserCoversByDay,
         highResCoverUrl,
         formatTrackCount,
         formatReleaseDate,
@@ -50,6 +52,8 @@ await build({
 
 const {
   groupTracksByAuthor,
+  firstAvailableUserCover,
+  buildUserCoversByDay,
   highResCoverUrl,
   formatTrackCount,
   formatReleaseDate,
@@ -106,6 +110,59 @@ test('moveArrayItem, applyGroupOrder, and Cyrillic safeFilenameSlug helpers', ()
 
   assert.equal(safeFilenameSlug('@Мария_Музыка!'), 'Мария_Музыка')
   assert.equal(safeFilenameSlug('   '), 'user')
+})
+
+test('firstAvailableUserCover & buildUserCoversByDay strictly isolate covers by authenticated user_id, honor sort_order, album covers, same-user fallback, and deletions', () => {
+  assert.equal(firstAvailableUserCover([], 'u1'), null)
+  assert.equal(firstAvailableUserCover([], null), null)
+
+  // Another user (u2) posted FIRST globally; u1 posted two tracks with sort_order 2 and 1 (returned out of order)
+  const mixedTracks = [
+    { id: 'other-1', sort_order: 1, user_id: 'u2', nickname: 'Alex', title: 'Other First', artist: 'O', external_url: 'https://music.yandex.ru/track/0', cover_url: 'https://cdn/other.jpg', source: 'yandex_music', created_at: '2026-12-05T08:00:00Z', like_count: 0, liked: false },
+    { id: 'u1-second', sort_order: 2, user_id: 'u1', nickname: 'Alex', title: 'U1 Second', artist: 'A', external_url: 'https://music.yandex.ru/track/2', cover_url: 'https://cdn/u1-second.jpg', source: 'yandex_music', created_at: '2026-12-05T09:05:00Z', like_count: 0, liked: false },
+    { id: 'u1-first', sort_order: 1, user_id: 'u1', nickname: 'Alex', title: 'U1 First', artist: 'A', external_url: 'https://music.yandex.ru/track/1', cover_url: 'https://cdn/u1-first.jpg', source: 'yandex_music', created_at: '2026-12-05T09:00:00Z', like_count: 0, liked: false },
+  ]
+  // Same nickname ('Alex'), different user_id -> strict ID isolation!
+  assert.equal(firstAvailableUserCover(mixedTracks, 'u1'), 'https://cdn/u1-first.jpg', 'u1 gets own sort_order=1 cover, ignoring u2 global first')
+  assert.equal(firstAvailableUserCover(mixedTracks, 'u2'), 'https://cdn/other.jpg', 'u2 gets u2 cover')
+  assert.equal(firstAvailableUserCover(mixedTracks, 'u3'), null, 'user with no publications gets empty-day background')
+  assert.equal(firstAvailableUserCover(mixedTracks, null), null, 'logged-out viewer gets no cover')
+
+  // Deleting u1-first promotes u1-second; deleting all of u1's tracks restores null even while u2 remains!
+  assert.equal(firstAvailableUserCover(mixedTracks.filter((t) => t.id !== 'u1-first'), 'u1'), 'https://cdn/u1-second.jpg')
+  assert.equal(firstAvailableUserCover(mixedTracks.filter((t) => t.user_id !== 'u1'), 'u1'), null)
+
+  // Delegated admin entry (requested_by_nickname) is excluded from admin's own cover
+  const delegated = [
+    { id: 'del-1', sort_order: 1, user_id: 'admin-1', nickname: '@fan', is_delegated: true, requested_by_nickname: '@fan', title: 'Fan Request', artist: 'F', external_url: 'https://music.yandex.ru/track/8', cover_url: 'https://cdn/fan.jpg', source: 'yandex_music', like_count: 0, liked: false },
+  ]
+  assert.equal(firstAvailableUserCover(delegated, 'admin-1'), null, 'delegated submission does not become admin own cover')
+
+  // Batched month rows across multiple unopened days (single-query auto-load path)
+  const monthRows = [
+    { id: 'd1-u2', day_date: '2026-12-01', user_id: 'u2', kind: 'track', cover_url: 'https://cdn/d1-u2.jpg', sort_order: 1, created_at: '2026-12-01T08:00:00Z', requested_by_nickname: null },
+    { id: 'd2-alb', day_date: '2026-12-02', user_id: 'u1', kind: 'album', cover_url: 'https://cdn/d2-album.jpg', sort_order: 1, created_at: '2026-12-02T09:00:00Z', requested_by_nickname: null },
+    { id: 'd2-tr', day_date: '2026-12-02', user_id: 'u1', kind: 'track', cover_url: 'https://cdn/d2-track.jpg', sort_order: 2, created_at: '2026-12-02T09:05:00Z', requested_by_nickname: null },
+    { id: 'd3-null', day_date: '2026-12-03', user_id: 'u1', kind: 'track', cover_url: null, sort_order: 1, created_at: '2026-12-03T09:00:00Z', requested_by_nickname: null },
+    { id: 'd3-u2', day_date: '2026-12-03', user_id: 'u2', kind: 'track', cover_url: 'https://cdn/d3-u2.jpg', sort_order: 1, created_at: '2026-12-03T09:01:00Z', requested_by_nickname: null },
+    { id: 'd3-u1-2', day_date: '2026-12-03', user_id: 'u1', kind: 'track', cover_url: 'https://cdn/d3-u1-fallback.jpg', sort_order: 2, created_at: '2026-12-03T09:05:00Z', requested_by_nickname: null },
+    { id: 'd4-null', day_date: '2026-12-04', user_id: 'u1', kind: 'track', cover_url: null, sort_order: 1, created_at: '2026-12-04T09:00:00Z', requested_by_nickname: null },
+    { id: 'd4-u2', day_date: '2026-12-04', user_id: 'u2', kind: 'track', cover_url: 'https://cdn/d4-u2.jpg', sort_order: 1, created_at: '2026-12-04T09:01:00Z', requested_by_nickname: null },
+  ]
+  const u1Map = buildUserCoversByDay(monthRows, 'u1')
+  assert.deepEqual(u1Map, {
+    '2026-12-02': 'https://cdn/d2-album.jpg',
+    '2026-12-03': 'https://cdn/d3-u1-fallback.jpg',
+  }, 'u1 receives album cover on Dec 2, own fallback on Dec 3, and nothing on Dec 1 or Dec 4')
+
+  const u2Map = buildUserCoversByDay(monthRows, 'u2')
+  assert.deepEqual(u2Map, {
+    '2026-12-01': 'https://cdn/d1-u2.jpg',
+    '2026-12-03': 'https://cdn/d3-u2.jpg',
+    '2026-12-04': 'https://cdn/d4-u2.jpg',
+  }, 'switching to u2 produces strictly u2 covers')
+
+  assert.deepEqual(buildUserCoversByDay(monthRows, null), {}, 'logged-out user produces empty cover map')
 })
 
 test('cover high-res URL upgrade and album metadata formatters', () => {
@@ -193,6 +250,7 @@ test('TrackFeed uses SVG icon buttons, group PNG export, reorder handle access, 
   }))
 
   assert.equal((html.match(/>Alex</g) ?? []).length, 1)
+  assert.doesNotMatch(html, /author-avatar/, 'user avatars completely removed from user group headers')
   assert.doesNotMatch(html, />Изменить</)
   assert.doesNotMatch(html, />Удалить</)
   assert.match(html, /aria-label="Изменить трек"/)
@@ -242,6 +300,7 @@ test('Collapsible has single-layer frame (no .card.inset double padding), Modal/
   const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8')
   assert.match(css, /--bg:\s*#eff5f8/, 'homepage light theme preserves original global background')
   assert.match(css, /--bg:\s*#16232b/, 'homepage dark theme preserves original global background')
+  assert.doesNotMatch(css, /\.author-avatar\b/, 'unused avatar CSS removed cleanly')
   assert.match(css, /scrollbar-width:\s*none/, 'native scrollbars hidden to prevent layout shift')
   assert.match(css, /--cal-cols-visible:\s*4\.15/, 'mobile calendar displays ~4 day columns at a time')
   assert.match(css, /scroll-snap-type:\s*x proximity/, 'mobile calendar uses touch horizontal scroll snapping')
@@ -301,7 +360,7 @@ test('Independent Day Card PNG layout excludes download button, uses full export
   assert.ok(plan.height > 260, 'card height expands dynamically so long descriptions never clip')
 })
 
-test('Independent User Group PNG layout excludes action buttons & external-link icons, uses full track width for wrapping, preserves ordering & delegated badge, and scales to long lists', () => {
+test('Independent compact User Group PNG layout removes avatars, renders like counts only when > 1 without adding card height, excludes interactive controls, and keeps long lists compact', () => {
   const manyEntries = Array.from({ length: 16 }, (_, idx) => ({
     id: `entry-${idx + 1}`,
     kind: idx === 2 ? 'album' : 'track',
@@ -320,8 +379,9 @@ test('Independent User Group PNG layout excludes action buttons & external-link 
     source: 'yandex_music',
     release_date: idx === 2 ? '2018-09-07' : null,
     track_count: idx === 2 ? 9 : null,
-    like_count: 42,
-    liked: true,
+    // Test 0 likes, 1 like, 2 likes, 5 likes, 12 likes
+    like_count: idx === 0 ? 0 : idx === 1 ? 1 : idx === 2 ? 2 : idx === 3 ? 5 : idx === 4 ? 12 : 0,
+    liked: idx === 1 || idx === 2,
   }))
 
   const [group] = groupTracksByAuthor(manyEntries)
@@ -334,15 +394,31 @@ test('Independent User Group PNG layout excludes action buttons & external-link 
   })
 
   assert.equal(plan.width, EXPORT_CARD_WIDTH)
+  assert.equal('avatar' in plan, false, 'user group PNG has no avatar')
+  assert.equal(plan.nicknameX, plan.padX, 'nickname starts flush left without avatar offset')
   assert.equal(plan.palette.surfaceContainerLow, generateTonalSpotPalette('#4f9a6b', 'light').surfaceContainerLow)
   assert.ok(plan.delegatedBadge, 'includes delegated attribution badge for admin-submitted user group')
   assert.equal(plan.delegatedBadge.text, 'по заявке')
-  assert.equal(plan.items.length, 16, 'all 16 publications included without truncation')
+  assert.equal(plan.items.length, 16, 'all 16 publications included without omission or cropping')
 
+  // Like counts: 0 -> omitted, 1 -> omitted, 2/5/12 -> exact static numerical count displayed
+  assert.equal(plan.items[0].likeCount, null, '0 likes omitted in PNG')
+  assert.equal(plan.items[0].likeBadge, null)
+  assert.equal(plan.items[1].likeCount, null, '1 like omitted in PNG')
+  assert.equal(plan.items[1].likeBadge, null)
+  assert.equal(plan.items[2].likeCount, 2, '2 likes displayed in PNG')
+  assert.equal(plan.items[2].likeBadge?.text, '2')
+  assert.equal(plan.items[3].likeCount, 5, '5 likes displayed in PNG')
+  assert.equal(plan.items[3].likeBadge?.text, '5')
+  assert.equal(plan.items[4].likeCount, 12, '12 likes displayed in PNG')
+  assert.equal(plan.items[4].likeBadge?.text, '12')
+
+  // Displaying a static like counter does not increase single-line track card height
+  assert.equal(plan.items[3].height, plan.items[5].height, 'like count does not increase card height')
+
+  // Zero/one-like item gets full remaining width (contentWidth - 2*itemPadX - coverSize - coverGap)
   const firstItem = plan.items[0]
-  // Verify track title uses the full remaining inner width of the card (contentWidth - 2*itemPadX - coverSize - coverGap)
-  // with ZERO reserved space for external-link icon or right-side action buttons!
-  const expectedFullTextWidth = plan.contentWidth - 12 * 2 - 50 - 13
+  const expectedFullTextWidth = plan.contentWidth - 9 * 2 - 36 - 10
   assert.equal(firstItem.textMaxWidth, expectedFullTextWidth)
   assert.ok(firstItem.titleLines.length >= 2, 'long title wraps naturally across full export width')
   for (const ln of firstItem.titleLines) {
@@ -356,5 +432,8 @@ test('Independent User Group PNG layout excludes action buttons & external-link 
   const albumItem = plan.items[2]
   assert.equal(albumItem.isAlbum, true)
   assert.equal(albumItem.badgeText, 'АЛЬБОМ')
-  assert.ok(plan.height > 1200, 'export height grows dynamically to fit long publication lists without clipping')
+  assert.ok(albumItem.metaLines.join(' ').includes('9 треков'), 'album metadata preserved')
+
+  // Compact vertical layout: 16 publications fit comfortably under 1000px logical height (previously >1350px)
+  assert.ok(plan.height < 1000 && plan.height > 750, `compact 16-item export height (${plan.height}px) without clipping`)
 })

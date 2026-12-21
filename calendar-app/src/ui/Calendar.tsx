@@ -47,6 +47,7 @@ export function Calendar({
   const scrollRef = useRef<HTMLDivElement>(null)
   const panGuardRef = useRef<{ startLeft: number; moved: boolean }>({ startLeft: 0, moved: false })
   const [scrollHint, setScrollHint] = useState({ canLeft: false, canRight: false, ratio: 0, thumbRatio: 1 })
+  const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({})
 
   const updateScrollState = useCallback(() => {
     const el = scrollRef.current
@@ -179,7 +180,9 @@ export function Calendar({
               const future = date > today
               const isSelected = selectedDate === date
               const custom = !!info?.accent_color
-              const icon = info?.special_icon
+              const icon = info?.special_icon?.trim() || null
+              const coverUrl = !locked && info?.user_cover_url?.trim() ? info.user_cover_url.trim() : null
+              const showCover = Boolean(coverUrl && !failedCovers[coverUrl])
               const style = custom ? (cellAccentStyle(info.accent_color, mode, seasonAccent(date)) as CSSProperties) : undefined
               const cls = [
                 'day',
@@ -188,6 +191,7 @@ export function Calendar({
                 future && 'is-future',
                 custom && 'has-accent',
                 icon && 'has-icon',
+                showCover && 'has-cover',
               ].filter(Boolean).join(' ')
               return (
                 <button
@@ -202,6 +206,18 @@ export function Calendar({
                   onClick={() => handleDayClick(date)}
                   aria-label={`${day} ${MONTHS[m]}${info?.theme_title && !locked ? ': ' + info.theme_title : ''}${locked ? ', закрыто' : ''}`}
                 >
+                  {showCover && coverUrl && (
+                    <span className="day-bg" aria-hidden="true">
+                      <img
+                        className="day-bg-img"
+                        src={coverUrl}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={() => setFailedCovers((prev) => (prev[coverUrl] ? prev : { ...prev, [coverUrl]: true }))}
+                      />
+                    </span>
+                  )}
                   <span className="day-mark">{icon || day}</span>
                   {locked && (
                     <span className="lock" aria-hidden="true">

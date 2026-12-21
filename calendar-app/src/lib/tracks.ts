@@ -1,5 +1,5 @@
 import { isRealDate } from './date'
-import type { Track } from './types'
+import type { CalendarCoverRow, Track } from './types'
 
 export interface TrackGroup {
   key: string
@@ -67,6 +67,71 @@ export function groupTracksByAuthor(tracks: Track[]): TrackGroup[] {
     group.entries = indexed.map((x) => x.entry)
     return group
   })
+}
+
+type CoverCandidate = Pick<
+  Track,
+  'id' | 'user_id' | 'cover_url' | 'is_delegated' | 'requested_by_nickname'
+> & { sort_order?: number | null; created_at?: string | null }
+
+function compareSavedOrder(a: { entry: CoverCandidate; idx: number }, b: { entry: CoverCandidate; idx: number }): number {
+  const sa = typeof a.entry.sort_order === 'number' && a.entry.sort_order > 0 ? a.entry.sort_order : Number.MAX_SAFE_INTEGER
+  const sb = typeof b.entry.sort_order === 'number' && b.entry.sort_order > 0 ? b.entry.sort_order : Number.MAX_SAFE_INTEGER
+  if (sa !== sb) return sa - sb
+  const ca = a.entry.created_at ?? ''
+  const cb = b.entry.created_at ?? ''
+  if (ca !== cb) return ca < cb ? -1 : 1
+  if (a.entry.id !== b.entry.id) return a.entry.id < b.entry.id ? -1 : 1
+  return a.idx - b.idx
+}
+
+/**
+ * Selects the cover URL of the currently authenticated user's first eligible publication on a day.
+ * - Strictly filters by exact `user_id === userId` (never by display nickname).
+ * - Excludes admin-delegated submissions made on behalf of other people (`requested_by_nickname`).
+ * - Orders strictly by saved `sort_order` (then `created_at`, then `id`).
+ * - Falls back ONLY to the next publication with a cover from the SAME authenticated user,
+ *   never to another user's publication.
+ */
+export function firstAvailableUserCover(
+  tracks: readonly CoverCandidate[],
+  userId: string | null | undefined,
+): string | null {
+  if (!userId) return null
+  const own = tracks
+    .map((entry, idx) => ({ entry, idx }))
+    .filter(({ entry }) => entry.user_id === userId && !isDelegatedTrack(entry))
+    .sort(compareSavedOrder)
+
+  for (const { entry } of own) {
+    const url = entry.cover_url?.trim()
+    if (url) return url
+  }
+  return null
+}
+
+/**
+ * Groups minimal month publication rows by `day_date` and picks the authenticated user's
+ * first eligible cover per day in saved order.
+ */
+export function buildUserCoversByDay(
+  rows: readonly CalendarCoverRow[],
+  userId: string | null | undefined,
+): Record<string, string> {
+  if (!userId || !rows.length) return {}
+  const byDay = new Map<string, CalendarCoverRow[]>()
+  for (const row of rows) {
+    if (row.user_id !== userId || isDelegatedTrack(row)) continue
+    const list = byDay.get(row.day_date)
+    if (list) list.push(row)
+    else byDay.set(row.day_date, [row])
+  }
+  const result: Record<string, string> = {}
+  for (const [dayDate, dayRows] of byDay.entries()) {
+    const cover = firstAvailableUserCover(dayRows, userId)
+    if (cover) result[dayDate] = cover
+  }
+  return result
 }
 
 /** Pure helper returning a new array with `fromIndex` moved to `toIndex`. */

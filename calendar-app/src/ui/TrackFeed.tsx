@@ -232,9 +232,6 @@ export function TrackFeed({
           >
             <header className="author-header">
               <div className="author-identity">
-                <span className="author-avatar" aria-hidden="true">
-                  {group.nickname.replace(/^@/, '').slice(0, 1).toUpperCase() || 'T'}
-                </span>
                 <strong className="author-name">{group.nickname}</strong>
                 {group.isDelegated && (
                   <span

@@ -91,13 +91,17 @@ export interface ExportTrackItemLayout {
   coverSize: number
   textX: number
   textMaxWidth: number
-  badgeY: number | null
   badgeText: string | null
   badgeWidth: number
+  badgeHeight: number
   titleY: number
   titleLines: string[]
   metaY: number
+  metaFirstLineX: number
   metaLines: string[]
+  /** Present only when actual `like_count > 1`; omitted (null) for 0 or 1 likes. */
+  likeCount: number | null
+  likeBadge: { x: number; y: number; width: number; text: string } | null
 }
 
 export interface UserGroupExportLayout {
@@ -109,7 +113,6 @@ export interface UserGroupExportLayout {
   seed: string
   mode: ThemeMode
   palette: TonalSpotPalette
-  avatar: { x: number; y: number; size: number; initial: string }
   nicknameX: number
   nicknameY: number
   nicknameMaxWidth: number
@@ -121,6 +124,7 @@ export interface UserGroupExportLayout {
   itemsTitleLineHeight: number
   itemsFontMeta: string
   itemsMetaLineHeight: number
+  itemsFontLike: string
   items: ExportTrackItemLayout[]
   footerY: number
   footerHeight: number
@@ -176,11 +180,18 @@ function splitLongToken(token: string, maxWidth: number, measure: (s: string) =>
  * Preserves explicit paragraph breaks and safely splits unbroken long tokens (such as URLs)
  * so text never overflows or clips against the export card boundary.
  */
-export function wrapTextLines(text: string, maxWidth: number, measure: (s: string) => number): string[] {
+export function wrapTextLines(
+  text: string,
+  maxWidth: number,
+  measure: (s: string) => number,
+  firstLineMaxWidth?: number,
+): string[] {
   if (!text) return []
   const safeMax = Math.max(40, maxWidth)
+  const safeFirstMax = firstLineMaxWidth !== undefined ? Math.max(40, firstLineMaxWidth) : safeMax
   const rawParagraphs = text.replace(/\r\n/g, '\n').split('\n')
   const lines: string[] = []
+  const lineLimit = () => (lines.length === 0 ? safeFirstMax : safeMax)
 
   for (const rawPara of rawParagraphs) {
     const cleaned = rawPara.replace(/[ \t]+/g, ' ').trim()
@@ -196,11 +207,12 @@ export function wrapTextLines(text: string, maxWidth: number, measure: (s: strin
 
     for (const word of words) {
       if (!word) continue
+      const limit = lineLimit()
       if (!current) {
-        if (measure(word) <= safeMax) {
+        if (measure(word) <= limit) {
           current = word
         } else {
-          const broken = splitLongToken(word, safeMax, measure)
+          const broken = splitLongToken(word, limit, measure)
           for (let i = 0; i < broken.length - 1; i++) lines.push(broken[i])
           current = broken[broken.length - 1] ?? ''
         }
@@ -208,14 +220,15 @@ export function wrapTextLines(text: string, maxWidth: number, measure: (s: strin
       }
 
       const candidate = `${current} ${word}`
-      if (measure(candidate) <= safeMax) {
+      if (measure(candidate) <= limit) {
         current = candidate
       } else {
         lines.push(current)
-        if (measure(word) <= safeMax) {
+        const nextLimit = lineLimit()
+        if (measure(word) <= nextLimit) {
           current = word
         } else {
-          const broken = splitLongToken(word, safeMax, measure)
+          const broken = splitLongToken(word, nextLimit, measure)
           for (let i = 0; i < broken.length - 1; i++) lines.push(broken[i])
           current = broken[broken.length - 1] ?? ''
         }
@@ -333,45 +346,41 @@ export function layoutDayCardExport(
 }
 
 /**
- * Computes the standalone export layout for a User's Daily Track & Album Collection.
- * Excludes all interactive controls (download, reorder, drag handles, likes, edit, delete,
- * album subtrack toggles, cover zoom icons, and external-link icons next to track titles).
+ * Computes a compact, standalone editorial export layout for a User's Daily Track & Album Collection.
+ * - No user avatar.
+ * - Excludes all interactive controls (download, reorder, drag handles, edit, delete,
+ *   album subtrack toggles, cover zoom overlays, and external-link icons).
+ * - Displays a subtle static like count ONLY when `entry.like_count > 1` without increasing card height.
  */
 export function layoutUserGroupExport(
   data: UserGroupExportData,
   measure: TextMeasurer = approximateTextMeasurer,
 ): UserGroupExportLayout {
   const width = Math.max(320, Math.round(data.width ?? EXPORT_CARD_WIDTH))
-  const padX = 24
-  const padTop = 22
-  const padBottom = 18
+  const padX = 18
+  const padTop = 16
+  const padBottom = 12
   const contentWidth = width - padX * 2
 
   const seed = isHex(data.accentColor) ? data.accentColor.toLowerCase() : seasonAccent(data.date).toLowerCase()
   const palette = generateTonalSpotPalette(seed, data.mode)
   const { group } = data
 
-  const avatarSize = 32
-  const avatarGap = 10
-  const initial = group.nickname.replace(/^@/, '').slice(0, 1).toUpperCase() || 'T'
-  const avatar = { x: padX, y: padTop, size: avatarSize, initial }
-
-  const nicknameFont = `700 17px ${FONT_BODY}`
-  const nicknameLineHeight = 22
-  const nicknameX = padX + avatarSize + avatarGap
+  const nicknameFont = `700 15.5px ${FONT_BODY}`
+  const nicknameLineHeight = 20
+  const nicknameX = padX
+  const nicknameY = padTop
 
   const delegatedText = 'по заявке'
-  const delegatedFont = `600 11.5px ${FONT_BODY}`
+  const delegatedFont = `600 10.5px ${FONT_BODY}`
   const delegatedBadgeWidth = group.isDelegated
-    ? Math.ceil(measure(delegatedText, delegatedFont, 0) + 30)
+    ? Math.ceil(measure(delegatedText, delegatedFont, 0) + 26)
     : 0
-  const delegatedBadgeHeight = 22
+  const delegatedBadgeHeight = 19
 
-  // Full header width (no reorder or download buttons in header!)
-  const fullHeaderNickWidth = contentWidth - avatarSize - avatarGap
   const singleLineNickWidth = group.isDelegated
-    ? fullHeaderNickWidth - delegatedBadgeWidth - 8
-    : fullHeaderNickWidth
+    ? contentWidth - delegatedBadgeWidth - 8
+    : contentWidth
 
   const singleLineMeasure = measure(group.nickname, nicknameFont, 0)
   let nicknameLines: string[]
@@ -380,31 +389,27 @@ export function layoutUserGroupExport(
 
   if (group.isDelegated && singleLineMeasure <= singleLineNickWidth) {
     nicknameLines = [group.nickname]
-    const nickY = padTop + Math.round((avatarSize - nicknameLineHeight) / 2)
     const badgeX = Math.min(
       padX + contentWidth - delegatedBadgeWidth,
       Math.ceil(nicknameX + singleLineMeasure + 8),
     )
     delegatedBadge = {
       x: badgeX,
-      y: padTop + Math.round((avatarSize - delegatedBadgeHeight) / 2),
+      y: nicknameY + Math.round((nicknameLineHeight - delegatedBadgeHeight) / 2),
       width: delegatedBadgeWidth,
       height: delegatedBadgeHeight,
       text: delegatedText,
     }
-    headerBottom = Math.max(padTop + avatarSize, nickY + nicknameLineHeight)
+    headerBottom = nicknameY + nicknameLineHeight
   } else {
-    nicknameLines = wrapTextLines(group.nickname, fullHeaderNickWidth, (s) => measure(s, nicknameFont, 0))
+    nicknameLines = wrapTextLines(group.nickname, contentWidth, (s) => measure(s, nicknameFont, 0))
     if (!nicknameLines.length) nicknameLines = ['Участник']
     const nickBlockHeight = nicknameLines.length * nicknameLineHeight
-    const nickY = nickBlockHeight < avatarSize
-      ? padTop + Math.round((avatarSize - nickBlockHeight) / 2)
-      : padTop
-    let curBottom = Math.max(padTop + avatarSize, nickY + nickBlockHeight)
+    let curBottom = nicknameY + nickBlockHeight
     if (group.isDelegated) {
       delegatedBadge = {
         x: nicknameX,
-        y: nickY + nickBlockHeight + 6,
+        y: curBottom + 4,
         width: delegatedBadgeWidth,
         height: delegatedBadgeHeight,
         text: delegatedText,
@@ -414,39 +419,44 @@ export function layoutUserGroupExport(
     headerBottom = curBottom
   }
 
-  const nicknameBlockHeight = nicknameLines.length * nicknameLineHeight
-  const nicknameY = nicknameBlockHeight < avatarSize
-    ? padTop + Math.round((avatarSize - nicknameBlockHeight) / 2)
-    : padTop
-
-  const itemsFontTitle = `600 15px ${FONT_BODY}`
-  const itemsTitleLineHeight = 20.5
-  const itemsFontMeta = `400 13px ${FONT_BODY}`
-  const itemsMetaLineHeight = 18
-  const kindBadgeFont = `700 10px ${FONT_BODY}`
+  const itemsFontTitle = `600 13.5px ${FONT_BODY}`
+  const itemsTitleLineHeight = 17
+  const itemsFontMeta = `400 11.5px ${FONT_BODY}`
+  const itemsMetaLineHeight = 15
+  const itemsFontLike = `600 11.5px ${FONT_BODY}`
+  const kindBadgeFont = `700 9px ${FONT_BODY}`
 
   const items: ExportTrackItemLayout[] = []
-  let cursorY = headerBottom + 14
-  const itemGap = 8
+  let cursorY = headerBottom + 10
+  const itemGap = 4
 
   for (const entry of group.entries) {
     const isAlbum = entry.kind === 'album'
     const entryDelegated = isDelegatedTrack(entry)
-    const itemPadX = 12
-    const itemPadY = isAlbum ? 12 : 10
-    const coverSize = isAlbum ? 54 : 50
-    const coverGap = 13
+    const itemPadX = 9
+    const itemPadY = isAlbum ? 7 : 6
+    const coverSize = isAlbum ? 38 : 36
+    const coverGap = 10
 
     const itemX = padX
     const itemWidth = contentWidth
     const textX = itemX + itemPadX + coverSize + coverGap
-    // Full remaining width inside the track card — NO external-link icon and NO action buttons column!
-    const textMaxWidth = itemWidth - itemPadX * 2 - coverSize - coverGap
+    const fullTextWidth = itemWidth - itemPadX * 2 - coverSize - coverGap
+
+    // Static like count is shown ONLY when like_count > 1; 0 and 1 reserve 0px.
+    const rawLikes = typeof entry.like_count === 'number' && Number.isFinite(entry.like_count)
+      ? Math.floor(entry.like_count)
+      : 0
+    const likeCount = rawLikes > 1 ? rawLikes : null
+    const likeText = likeCount !== null ? String(likeCount) : ''
+    const likeWidth = likeCount !== null ? Math.ceil(13 + measure(likeText, itemsFontLike, 0)) : 0
+    const likeGap = likeCount !== null ? 10 : 0
+    const textMaxWidth = fullTextWidth - likeWidth - likeGap
 
     const badgeText = isAlbum ? 'АЛЬБОМ' : (!group.isDelegated && entryDelegated ? 'ПО ЗАЯВКЕ' : null)
-    const badgeHeight = badgeText ? 18 : 0
-    const badgeGap = badgeText ? 4 : 0
-    const badgeWidth = badgeText ? Math.ceil(measure(badgeText, kindBadgeFont, 0.5) + 14) : 0
+    const badgeHeight = badgeText ? 14 : 0
+    const badgeWidth = badgeText ? Math.ceil(measure(badgeText, kindBadgeFont, 0.4) + 10) : 0
+    const badgeInlineGap = badgeText ? 6 : 0
 
     const cleanTitle = entry.title.trim() || 'Без названия'
     const titleLines = wrapTextLines(cleanTitle, textMaxWidth, (s) => measure(s, itemsFontTitle, 0))
@@ -458,24 +468,39 @@ export function layoutUserGroupExport(
       releaseLabel,
       albumCount,
     ].filter(Boolean).join(' · ')
-    const metaLines = wrapTextLines(metaString, textMaxWidth, (s) => measure(s, itemsFontMeta, 0))
 
+    const metaFirstLineX = badgeText ? textX + badgeWidth + badgeInlineGap : textX
+    const metaFirstLineLimit = badgeText ? textMaxWidth - badgeWidth - badgeInlineGap : textMaxWidth
+    const metaLines = wrapTextLines(
+      metaString,
+      textMaxWidth,
+      (s) => measure(s, itemsFontMeta, 0),
+      metaFirstLineLimit,
+    )
+
+    const titleMetaGap = 1.5
     const textBlockHeight =
-      badgeHeight +
-      badgeGap +
       titleLines.length * itemsTitleLineHeight +
-      3 +
-      metaLines.length * itemsMetaLineHeight
+      titleMetaGap +
+      Math.max(1, metaLines.length) * itemsMetaLineHeight
 
     const innerHeight = Math.max(coverSize, textBlockHeight)
     const itemHeight = Math.ceil(innerHeight + itemPadY * 2)
 
     const coverX = itemX + itemPadX
     const coverY = cursorY + Math.round((itemHeight - coverSize) / 2)
-    const textStartY = cursorY + Math.round((itemHeight - textBlockHeight) / 2)
-    const badgeY = badgeText ? textStartY : null
-    const titleY = textStartY + badgeHeight + badgeGap
-    const metaY = titleY + titleLines.length * itemsTitleLineHeight + 3
+    const textStartY = cursorY + (itemHeight - textBlockHeight) / 2
+    const titleY = textStartY
+    const metaY = titleY + titleLines.length * itemsTitleLineHeight + titleMetaGap
+
+    const likeBadge = likeCount !== null
+      ? {
+          x: itemX + itemWidth - itemPadX - likeWidth,
+          y: cursorY + itemHeight / 2,
+          width: likeWidth,
+          text: likeText,
+        }
+      : null
 
     items.push({
       id: entry.id,
@@ -491,13 +516,16 @@ export function layoutUserGroupExport(
       coverSize,
       textX,
       textMaxWidth,
-      badgeY,
       badgeText,
       badgeWidth,
+      badgeHeight,
       titleY,
       titleLines,
       metaY,
+      metaFirstLineX,
       metaLines,
+      likeCount,
+      likeBadge,
     })
 
     cursorY += itemHeight + itemGap
@@ -506,15 +534,15 @@ export function layoutUserGroupExport(
   if (items.length > 0) cursorY -= itemGap
 
   const footerY = Math.ceil(cursorY + padBottom)
-  const footerFont = `600 11.5px ${FONT_BODY}`
-  const footerLineHeight = 16
+  const footerFont = `600 11px ${FONT_BODY}`
+  const footerLineHeight = 14
   const footerRightText = 't. trackadvent'
   const footerRightWidth = Math.ceil(measure(footerRightText, footerFont, 0))
   const dateLabel = formatLongDate(data.date)
   const footerLeftRaw = data.dayTitle?.trim() ? `${dateLabel} · ${data.dayTitle.trim()}` : dateLabel
-  const footerLeftMaxWidth = Math.max(140, contentWidth - footerRightWidth - 16)
+  const footerLeftMaxWidth = Math.max(140, contentWidth - footerRightWidth - 14)
   const footerLeftLines = wrapTextLines(footerLeftRaw, footerLeftMaxWidth, (s) => measure(s, footerFont, 0))
-  const footerHeight = Math.max(38, Math.ceil(footerLeftLines.length * footerLineHeight + 18))
+  const footerHeight = Math.max(30, Math.ceil(footerLeftLines.length * footerLineHeight + 14))
   const height = footerY + footerHeight
 
   return {
@@ -526,10 +554,9 @@ export function layoutUserGroupExport(
     seed,
     mode: data.mode,
     palette,
-    avatar,
     nicknameX,
     nicknameY,
-    nicknameMaxWidth: fullHeaderNickWidth,
+    nicknameMaxWidth: contentWidth,
     nicknameFont,
     nicknameLineHeight,
     nicknameLines,
@@ -538,6 +565,7 @@ export function layoutUserGroupExport(
     itemsTitleLineHeight,
     itemsFontMeta,
     itemsMetaLineHeight,
+    itemsFontLike,
     items,
     footerY,
     footerHeight,
@@ -666,6 +694,19 @@ function drawSparkleIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, 
   ctx.quadraticCurveTo(cx + r * 0.22, cy + r * 0.22, cx, cy + r)
   ctx.quadraticCurveTo(cx - r * 0.22, cy + r * 0.22, cx - r, cy)
   ctx.quadraticCurveTo(cx - r * 0.22, cy - r * 0.22, cx, cy - r)
+  ctx.closePath()
+  ctx.fill()
+  ctx.restore()
+}
+
+function drawHeartIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, color: string) {
+  ctx.save()
+  ctx.fillStyle = color
+  const s = size
+  ctx.beginPath()
+  ctx.moveTo(cx, cy + s * 0.85)
+  ctx.bezierCurveTo(cx - s * 1.15, cy + s * 0.1, cx - s * 1.1, cy - s * 0.95, cx, cy - s * 0.3)
+  ctx.bezierCurveTo(cx + s * 1.1, cy - s * 0.95, cx + s * 1.15, cy + s * 0.1, cx, cy + s * 0.85)
   ctx.closePath()
   ctx.fill()
   ctx.restore()
@@ -896,39 +937,13 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
   if (!ctx) throw new Error('Браузер не поддерживает Canvas 2D для экспорта PNG')
 
   ctx.scale(scale, scale)
-  const radius = 20
+  const radius = 16
   const { palette } = plan
 
   ctx.save()
   drawCardShell(ctx, plan.width, plan.height, radius, palette, plan.mode, false)
 
-  // 1) Author circular avatar + full-width nickname + optional delegated attribution pill
-  ctx.save()
-  ctx.beginPath()
-  ctx.arc(
-    plan.avatar.x + plan.avatar.size / 2,
-    plan.avatar.y + plan.avatar.size / 2,
-    plan.avatar.size / 2,
-    0,
-    Math.PI * 2,
-  )
-  ctx.fillStyle = palette.secondaryContainer
-  ctx.fill()
-  ctx.strokeStyle = palette.outlineVariant
-  ctx.lineWidth = 1
-  ctx.stroke()
-
-  setCanvasFont(ctx, `700 13px ${FONT_DISPLAY}`, 0)
-  ctx.fillStyle = palette.onSecondaryContainer
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText(
-    plan.avatar.initial,
-    plan.avatar.x + plan.avatar.size / 2,
-    plan.avatar.y + plan.avatar.size * 0.53,
-  )
-  ctx.restore()
-
+  // 1) Author nickname (flush left, no avatar) + optional delegated attribution pill
   setCanvasFont(ctx, plan.nicknameFont, 0)
   ctx.fillStyle = palette.onSurface
   ctx.textBaseline = 'middle'
@@ -949,18 +964,18 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
     ctx.lineWidth = 1
     ctx.stroke()
 
-    drawSparkleIcon(ctx, b.x + 12, b.y + b.height / 2, 4.4, palette.onTertiaryContainer)
-    setCanvasFont(ctx, `600 11.5px ${FONT_BODY}`, 0)
+    drawSparkleIcon(ctx, b.x + 10.5, b.y + b.height / 2, 3.8, palette.onTertiaryContainer)
+    setCanvasFont(ctx, `600 10.5px ${FONT_BODY}`, 0)
     ctx.fillStyle = palette.onTertiaryContainer
     ctx.textBaseline = 'middle'
-    ctx.fillText(b.text, b.x + 21, b.y + b.height * 0.52)
+    ctx.fillText(b.text, b.x + 18, b.y + b.height * 0.52)
   }
 
-  // 2) Saved-order track & album cards (pure content layout — zero action buttons or external-link icons)
+  // 2) Compact saved-order track & album rows (no action buttons or external-link icons; static like count only if > 1)
   for (let idx = 0; idx < plan.items.length; idx++) {
     const item = plan.items[idx]
     const coverImg = covers[idx]
-    const itemRadius = 13
+    const itemRadius = 10
 
     if (item.isAlbum) {
       const grad = ctx.createLinearGradient(item.x, item.y, item.x + item.width, item.y + item.height)
@@ -981,10 +996,10 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
       ctx.stroke()
     }
 
-    const coverRadius = 10
+    const coverRadius = 7
     if (item.isAlbum) {
-      // Subtle album stack offset frame behind cover
-      roundedRect(ctx, item.coverX + 3, item.coverY - 3, item.coverSize, item.coverSize, coverRadius)
+      // Subtle layered album frame behind cover
+      roundedRect(ctx, item.coverX + 2.5, item.coverY - 2.5, item.coverSize, item.coverSize, coverRadius)
       ctx.fillStyle = palette.surfaceContainer
       ctx.fill()
       ctx.strokeStyle = palette.outline
@@ -1002,16 +1017,6 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
       drawCoverFallback(ctx, item.coverX, item.coverY, item.coverSize, coverRadius, item.isAlbum, palette)
     }
 
-    if (item.badgeText && item.badgeY !== null) {
-      roundedRect(ctx, item.textX, item.badgeY, item.badgeWidth, 18, 999)
-      ctx.fillStyle = item.isAlbum ? palette.primary : palette.tertiaryContainer
-      ctx.fill()
-      setCanvasFont(ctx, `700 10px ${FONT_BODY}`, 0.5)
-      ctx.fillStyle = item.isAlbum ? palette.onPrimary : palette.onTertiaryContainer
-      ctx.textBaseline = 'middle'
-      ctx.fillText(item.badgeText, item.textX + 7, item.badgeY + 9.5)
-    }
-
     setCanvasFont(ctx, plan.itemsFontTitle, 0)
     ctx.fillStyle = palette.onSurface
     ctx.textBaseline = 'middle'
@@ -1023,15 +1028,37 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
       )
     }
 
+    // Inline album / delegated badge on the metadata row (keeps album rows compact)
+    if (item.badgeText) {
+      const badgeY = item.metaY + (plan.itemsMetaLineHeight - item.badgeHeight) / 2
+      roundedRect(ctx, item.textX, badgeY, item.badgeWidth, item.badgeHeight, 999)
+      ctx.fillStyle = item.isAlbum ? palette.primary : palette.tertiaryContainer
+      ctx.fill()
+      setCanvasFont(ctx, `700 9px ${FONT_BODY}`, 0.4)
+      ctx.fillStyle = item.isAlbum ? palette.onPrimary : palette.onTertiaryContainer
+      ctx.textBaseline = 'middle'
+      ctx.fillText(item.badgeText, item.textX + 5, badgeY + item.badgeHeight * 0.54)
+    }
+
     setCanvasFont(ctx, plan.itemsFontMeta, 0)
     ctx.fillStyle = palette.onSurfaceVariant
     ctx.textBaseline = 'middle'
     for (let i = 0; i < item.metaLines.length; i++) {
+      const lineX = i === 0 ? item.metaFirstLineX : item.textX
       ctx.fillText(
         item.metaLines[i],
-        item.textX,
+        lineX,
         item.metaY + i * plan.itemsMetaLineHeight + plan.itemsMetaLineHeight * 0.52,
       )
+    }
+
+    // Static like count (only when like_count > 1; zero interactive button chrome)
+    if (item.likeBadge) {
+      drawHeartIcon(ctx, item.likeBadge.x + 4.5, item.likeBadge.y, 4.3, palette.primary)
+      setCanvasFont(ctx, plan.itemsFontLike, 0)
+      ctx.fillStyle = palette.onSurfaceVariant
+      ctx.textBaseline = 'middle'
+      ctx.fillText(item.likeBadge.text, item.likeBadge.x + 12.5, item.likeBadge.y + 0.5)
     }
   }
 

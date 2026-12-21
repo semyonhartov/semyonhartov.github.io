@@ -7,6 +7,20 @@ export interface CalendarDay {
   theme_description: string | null
   special_icon: string | null
   accent_color: string | null
+  /** Cover URL of the currently authenticated user's first eligible publication on this day (never another user's). */
+  user_cover_url?: string | null
+}
+
+/** Minimal track/album metadata projected for batched calendar background loading. */
+export interface CalendarCoverRow {
+  id: string
+  day_date: string
+  user_id: string | null
+  kind?: EntryKind
+  cover_url: string | null
+  sort_order?: number | null
+  created_at?: string | null
+  requested_by_nickname?: string | null
 }
 
 export interface AlbumTrackSummary {
