@@ -1,6 +1,78 @@
 export type ThemeMode = 'light' | 'dark'
 export type EntryKind = 'track' | 'album'
 
+export type MusicProviderId =
+  | 'yandex_music'
+  | 'youtube'
+  | 'apple_music'
+  | 'spotify'
+  | 'soundcloud'
+  | 'tidal'
+
+export type LinkType = 'track' | 'album' | 'video' | 'search'
+export type VerificationStatus = 'verified' | 'matched' | 'unverified' | 'search_shortcut'
+export type VideoClassification = 'topic_release' | 'official_audio' | 'official_music_video' | 'video'
+
+export interface ExternalMusicLink {
+  provider: MusicProviderId
+  external_id: string | null
+  url: string
+  link_type: LinkType
+  verification_status: VerificationStatus
+  title?: string | null
+  artist?: string | null
+  cover_url?: string | null
+  video_classification?: VideoClassification | null
+}
+
+export interface UnifiedMusicResult {
+  id: string
+  entity_type: EntryKind
+  title: string
+  artist_name: string | null
+  album_title: string | null
+  cover_url: string | null
+  duration_ms: number | null
+  release_date: string | null
+  track_count: number | null
+  isrc: string | null
+  musicbrainz_recording_id: string | null
+  musicbrainz_release_id: string | null
+  primary_provider: MusicProviderId
+  primary_external_id: string | null
+  primary_url: string
+  link_type: LinkType
+  video_classification?: VideoClassification | null
+  additional_links: ExternalMusicLink[]
+  available_links: ExternalMusicLink[]
+  metadata_source: MusicProviderId | 'musicbrainz'
+  metadata_confidence: 'high' | 'medium' | 'low'
+}
+
+export type ProviderStatusCode =
+  | 'ok'
+  | 'disabled'
+  | 'timeout'
+  | 'rate_limited'
+  | 'quota_exceeded'
+  | 'error'
+
+export interface ProviderSearchStatus {
+  provider: MusicProviderId | 'musicbrainz'
+  status: ProviderStatusCode
+  result_count: number
+  duration_ms: number
+  http_status?: number
+  message?: string
+}
+
+export interface UnifiedSearchResponse {
+  query: string
+  results: UnifiedMusicResult[]
+  providers: ProviderSearchStatus[]
+  partial: boolean
+}
+
 export interface CalendarDay {
   day_date: string
   theme_title: string | null
@@ -35,13 +107,21 @@ export interface Track {
   user_id: string | null
   title: string
   artist: string | null
+  album_title?: string | null
   external_url: string
+  primary_external_id?: string | null
+  link_type?: LinkType
   cover_url: string | null
-  source: string
+  duration_ms?: number | null
+  source: MusicProviderId | string
   album_id?: string | null
   release_date?: string | null
   track_count?: number | null
   album_tracks?: AlbumTrackSummary[] | null
+  isrc?: string | null
+  musicbrainz_recording_id?: string | null
+  musicbrainz_release_id?: string | null
+  additional_links?: ExternalMusicLink[] | null
   sort_order?: number
   nickname: string
   is_delegated?: boolean
@@ -57,16 +137,23 @@ export interface DayDetail extends CalendarDay {
   tracks: Track[]
 }
 
-/** Normalized track metadata returned by the Edge Functions. */
+/** Normalized track metadata returned by `track-metadata` / legacy `yandex-search`. */
 export interface TrackMeta {
-  source: 'yandex_music' | 'youtube' | 'soundcloud' | 'spotify'
+  source: MusicProviderId
   external_url: string
+  primary_external_id?: string | null
+  link_type?: LinkType
+  video_classification?: VideoClassification | null
   title: string
   artist: string | null
+  album_title?: string | null
   cover_url: string | null
+  duration_ms?: number | null
+  release_date?: string | null
 }
 
 export interface AlbumMeta {
+  source?: MusicProviderId
   album_id: string
   title: string
   artist: string | null

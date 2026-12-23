@@ -21,8 +21,7 @@ const { Calendar } = await import(out)
 const props = {
   month: new Date(2026, 11, 1),
   today: '2026-12-14',
-  selectedDate: '2026-12-05',
-  openedDate: null,
+  selectedDate: null,
   mode: 'dark',
   isAdmin: false,
   canPrev: false,
@@ -58,59 +57,74 @@ const sampleDays = {
   },
 }
 
-test('closed day hides custom icon (shows numerical date) while preserving blurred cover background and main calendar global theme', () => {
+test('initial calendar load immediately displays all configured custom icons regardless of open/selected state, while keeping numerical dates for days without icons', () => {
   const html = renderToStaticMarkup(createElement(Calendar, {
     ...props,
-    openedDate: null,
+    selectedDate: null,
     days: sampleDays,
   }))
   assert.doesNotMatch(html, /--md-surface:/, 'main calendar never receives MD3 day-card surface palette')
 
+  // Closed day with custom icon displays custom icon immediately alongside blurred cover background
   const cell5 = html.match(/<button[^>]*data-date="2026-12-05"[^>]*>.*?<\/button>/)[0]
-  assert.match(cell5, /<span class="day-mark">5<\/span>/, 'closed day shows numerical date even with saved custom icon')
-  assert.doesNotMatch(cell5, /🎄/, 'custom icon stays hidden while day is closed')
-  assert.doesNotMatch(cell5, /has-icon/)
-  assert.match(cell5, /has-cover/, 'day with publication cover renders cover background')
+  assert.match(cell5, /<span class="day-mark">🎄<\/span>/, 'closed day with custom icon displays icon')
+  assert.match(cell5, /has-icon/)
+  assert.match(cell5, /has-cover/)
   assert.match(cell5, /class="day-bg-img" src="https:\/\/avatars\.yandex\.net\/get-music-content\/1\/first\/400x400"/)
   assert.match(cell5, /--cell-accent:#c4506f/)
-  assert.match(cell5, /is-selected/)
 
-  // Empty day without publications retains standard background
+  // Closed day without custom icon displays numerical date
   const cell6 = html.match(/<button[^>]*data-date="2026-12-06"[^>]*>.*?<\/button>/)[0]
   assert.match(cell6, /<span class="day-mark">6<\/span>/)
+  assert.doesNotMatch(cell6, /has-icon/)
   assert.doesNotMatch(cell6, /has-cover/)
-  assert.doesNotMatch(cell6, /day-bg-img/)
 
-  // Locked future day does not leak cover background or custom icon to non-admins
+  // Configured icon on another day (Dec 20) is also visible directly from saved configuration, while future cover stays hidden for non-admins
   const cell20 = html.match(/<button[^>]*data-date="2026-12-20"[^>]*>.*?<\/button>/)[0]
-  assert.match(cell20, /<span class="day-mark">20<\/span>/)
-  assert.doesNotMatch(cell20, /has-cover/)
-  assert.doesNotMatch(cell20, /⭐/)
+  assert.match(cell20, /<span class="day-mark">⭐<\/span>/, 'configured custom icon is displayed directly from saved day config')
+  assert.match(cell20, /has-icon/)
+  assert.doesNotMatch(cell20, /has-cover/, 'future user cover stays hidden for non-admins')
 })
 
-test('opened day reveals configured custom icon instead of date number, and switching to another day restores numerical date', () => {
-  const opened5 = renderToStaticMarkup(createElement(Calendar, {
+test('switching selected days and navigating months never hides or alters other days custom icons', () => {
+  const selected5 = renderToStaticMarkup(createElement(Calendar, {
     ...props,
-    openedDate: '2026-12-05',
+    selectedDate: '2026-12-05',
     days: sampleDays,
   }))
-  const cell5Open = opened5.match(/<button[^>]*data-date="2026-12-05"[^>]*>.*?<\/button>/)[0]
-  assert.match(cell5Open, /<span class="day-mark">🎄<\/span>/, 'opened day replaces date number with configured icon')
-  assert.match(cell5Open, /has-icon/)
-  assert.match(cell5Open, /has-cover/)
+  const cell5Sel = selected5.match(/<button[^>]*data-date="2026-12-05"[^>]*>.*?<\/button>/)[0]
+  assert.match(cell5Sel, /<span class="day-mark">🎄<\/span>/)
+  assert.match(cell5Sel, /is-selected/)
 
-  // Opening day 6 (which has no custom icon) displays numerical 6 and immediately hides day 5's icon
-  const opened6 = renderToStaticMarkup(createElement(Calendar, {
+  // Selecting day 6 (without icon) keeps day 5 icon visible and displays numerical 6 for day 6
+  const selected6 = renderToStaticMarkup(createElement(Calendar, {
     ...props,
     selectedDate: '2026-12-06',
-    openedDate: '2026-12-06',
     days: sampleDays,
   }))
-  const cell5After = opened6.match(/<button[^>]*data-date="2026-12-05"[^>]*>.*?<\/button>/)[0]
-  const cell6Open = opened6.match(/<button[^>]*data-date="2026-12-06"[^>]*>.*?<\/button>/)[0]
-  assert.match(cell5After, /<span class="day-mark">5<\/span>/, 'previously opened day reverts to numerical date')
-  assert.doesNotMatch(cell5After, /🎄/)
-  assert.match(cell6Open, /<span class="day-mark">6<\/span>/, 'opened day without custom icon shows numerical date')
+  const cell5After = selected6.match(/<button[^>]*data-date="2026-12-05"[^>]*>.*?<\/button>/)[0]
+  const cell6Sel = selected6.match(/<button[^>]*data-date="2026-12-06"[^>]*>.*?<\/button>/)[0]
+  assert.match(cell5After, /<span class="day-mark">🎄<\/span>/, 'day 5 icon stays visible when another day is selected')
+  assert.match(cell6Sel, /<span class="day-mark">6<\/span>/, 'selected day without custom icon displays numerical date')
+  assert.match(cell6Sel, /is-selected/)
+
+  // Month navigation displays configured icons for the navigated month
+  const janHtml = renderToStaticMarkup(createElement(Calendar, {
+    ...props,
+    month: new Date(2027, 0, 1),
+    days: {
+      '2027-01-01': {
+        day_date: '2027-01-01',
+        theme_title: 'New Year',
+        theme_description: null,
+        special_icon: '🎉',
+        accent_color: null,
+        user_cover_url: null,
+      },
+    },
+  }))
+  const jan1 = janHtml.match(/<button[^>]*data-date="2027-01-01"[^>]*>.*?<\/button>/)[0]
+  assert.match(jan1, /<span class="day-mark">🎉<\/span>/)
 })
 
 test('all 7 weekdays remain accessible inside the mobile touch scroll container and cover background CSS uses blur + dark overlay', () => {

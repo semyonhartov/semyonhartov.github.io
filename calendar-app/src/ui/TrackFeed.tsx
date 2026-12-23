@@ -1,6 +1,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { errorMessage } from '../lib/api'
 import { isHex, seasonAccent } from '../lib/color'
+import { collectEntryLinks, getProviderMeta } from '../lib/providers'
 import { downloadUserGroupPng } from '../lib/sharePng'
 import {
   formatReleaseDate,
@@ -25,6 +26,7 @@ import {
   IconHeart,
   IconListMusic,
   IconMusic,
+  IconPlay,
   IconReorder,
   IconSparkle,
   IconTrash,
@@ -232,7 +234,7 @@ export function TrackFeed({
           >
             <header className="author-header">
               <div className="author-identity">
-                <strong className="author-name">{group.nickname}</strong>
+                <strong className="author-name">{`От ${group.nickname}`}</strong>
                 {group.isDelegated && (
                   <span
                     className="delegated-badge"
@@ -308,6 +310,7 @@ export function TrackFeed({
             >
               {orderedEntries.map((t, index) => {
                 const isAlbum = t.kind === 'album'
+                const isVideo = !isAlbum && t.link_type === 'video'
                 const delegated = isDelegatedTrack(t)
                 const canManage = isAdmin || (!delegated && Boolean(userId) && userId === t.user_id)
                 const albumCount = isAlbum ? formatTrackCount(t.track_count ?? t.album_tracks?.length) : null
@@ -317,6 +320,9 @@ export function TrackFeed({
                   releaseLabel,
                   albumCount,
                 ].filter(Boolean)
+                const entryLinks = collectEntryLinks(t)
+                const primaryProviderMeta = getProviderMeta(entryLinks.primary.provider)
+                const hasAdditionalLinks = entryLinks.additional.length > 0
                 const hasTracklist = !isReordering && isAlbum && Array.isArray(t.album_tracks) && t.album_tracks.length > 0
                 const tracklistOpen = Boolean(expandedAlbums[t.id])
                 const isFresh = Boolean(freshIds?.has(t.id))
@@ -399,9 +405,15 @@ export function TrackFeed({
                     )}
 
                     <div className="pick-text">
-                      {isAlbum && (
+                      {(isAlbum || isVideo) && (
                         <span className="entry-badges">
-                          <span className="entry-kind-badge">Альбом</span>
+                          {isAlbum && <span className="entry-kind-badge">Альбом</span>}
+                          {isVideo && (
+                            <span className="entry-video-badge">
+                              <IconPlay size={9} />
+                              <span>Видео</span>
+                            </span>
+                          )}
                         </span>
                       )}
                       {isReordering ? (
@@ -412,6 +424,7 @@ export function TrackFeed({
                           href={t.external_url}
                           target="_blank"
                           rel="noopener noreferrer"
+                          title={`Открыть в ${primaryProviderMeta.label}`}
                         >
                           <span className="entry-title-text">{t.title}</span>
                           <span className="entry-ext-icon" data-export-ignore="true" aria-hidden="true">
@@ -420,6 +433,37 @@ export function TrackFeed({
                         </a>
                       )}
                       <small className="entry-meta">{metaParts.join(' · ')}</small>
+                      {!isReordering && (hasAdditionalLinks || entryLinks.primary.provider !== 'yandex_music') && (
+                        <div className="entry-links-row" data-export-ignore="true" aria-label="Ссылки на музыкальные платформы">
+                          <a
+                            className={`platform-link-pill is-primary ${primaryProviderMeta.badgeClass}`}
+                            href={entryLinks.primary.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={`Основная ссылка: ${primaryProviderMeta.label}`}
+                          >
+                            <span>{primaryProviderMeta.shortLabel}</span>
+                          </a>
+                          {entryLinks.additional.map((link) => {
+                            const pm = getProviderMeta(link.provider)
+                            const isSearch = link.link_type === 'search' || link.verification_status === 'search_shortcut'
+                            const label = isSearch ? `Поиск: ${pm.shortLabel}` : pm.shortLabel
+                            return (
+                              <a
+                                key={link.url}
+                                className={`platform-link-pill ${pm.badgeClass}`}
+                                href={link.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title={isSearch ? `Поиск в ${pm.label}` : `Открыть в ${pm.label}`}
+                              >
+                                <span>{label}</span>
+                                <IconExternal size={10} />
+                              </a>
+                            )
+                          })}
+                        </div>
+                      )}
                     </div>
 
                     <span className="track-actions" data-export-ignore="true">

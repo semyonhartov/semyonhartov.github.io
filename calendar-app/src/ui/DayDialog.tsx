@@ -258,7 +258,7 @@ export function DayDialog({
             <div className="day-sections">
               <Collapsible
                 title="Добавить трек или альбом"
-                subtitle="По ссылке или через поиск в Яндекс Музыке"
+                subtitle="Поиск в Яндекс Музыке, Apple Music, YouTube или ссылка"
                 icon={<IconMusic size={16} />}
                 open={adderOpen}
                 onToggle={setAdderOpen}
@@ -327,10 +327,11 @@ export function DayDialog({
                       onNeedAuth={onNeedAuth}
                       onProfile={onProfile}
                       replaceId={entry.id}
+                      replaceEntry={entry}
                       onCancel={() => setEditingId(null)}
-                      onPublished={({ kind }) => {
+                      onPublished={({ kind, linksOnly }) => {
                         setEditingId(null)
-                        notify(kind === 'album' ? 'Альбом обновлён' : 'Трек изменён')
+                        notify(linksOnly ? 'Ссылки обновлены' : kind === 'album' ? 'Альбом обновлён' : 'Трек изменён')
                         void reloadTracks()
                       }}
                     />

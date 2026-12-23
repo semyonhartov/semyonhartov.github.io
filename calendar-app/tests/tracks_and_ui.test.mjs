@@ -21,6 +21,15 @@ await build({
         safeFilenameSlug,
       } from './src/lib/tracks.ts'
       export {
+        checkMusicUrl,
+        parseClientAdditionalLink,
+        filterUnifiedResults,
+        summarizeProviderStatuses,
+        collectEntryLinks,
+        switchPrimaryLink,
+        formatDuration,
+      } from './src/lib/providers.ts'
+      export {
         EXPORT_CARD_WIDTH,
         approximateTextMeasurer,
         wrapTextLines,
@@ -60,6 +69,13 @@ const {
   moveArrayItem,
   applyGroupOrder,
   safeFilenameSlug,
+  checkMusicUrl,
+  parseClientAdditionalLink,
+  filterUnifiedResults,
+  summarizeProviderStatuses,
+  collectEntryLinks,
+  switchPrimaryLink,
+  formatDuration,
   EXPORT_CARD_WIDTH,
   approximateTextMeasurer,
   wrapTextLines,
@@ -249,7 +265,7 @@ test('TrackFeed uses SVG icon buttons, group PNG export, reorder handle access, 
     async onSaveOrder() {},
   }))
 
-  assert.equal((html.match(/>Alex</g) ?? []).length, 1)
+  assert.equal((html.match(/>От Alex</g) ?? []).length, 1)
   assert.doesNotMatch(html, /author-avatar/, 'user avatars completely removed from user group headers')
   assert.doesNotMatch(html, />Изменить</)
   assert.doesNotMatch(html, />Удалить</)
@@ -436,4 +452,104 @@ test('Independent compact User Group PNG layout removes avatars, renders like co
 
   // Compact vertical layout: 16 publications fit comfortably under 1000px logical height (previously >1350px)
   assert.ok(plan.height < 1000 && plan.height > 750, `compact 16-item export height (${plan.height}px) without clipping`)
+})
+
+test('Multi-platform client helpers: URL checks, client-side filters, provider status summaries, primary/additional link switching, and TrackFeed multi-link rendering', () => {
+  // Multi-platform URL validation
+  assert.equal(checkMusicUrl('https://music.yandex.ru/album/4980338/track/36000334'), null)
+  assert.equal(checkMusicUrl('https://music.apple.com/us/album/etazhi/1440857781?i=1440857999'), null)
+  assert.equal(checkMusicUrl('https://music.apple.com/us/album/etazhi/1440857781'), null)
+  assert.equal(checkMusicUrl('https://youtu.be/HR5zpFs7fQg'), null)
+  assert.ok(checkMusicUrl('https://www.youtube.com/playlist?list=PL12345'), 'rejects YouTube playlist as album/track')
+  assert.ok(checkMusicUrl('https://music.apple.com/us/playlist/top/pl.1'), 'rejects Apple playlist')
+
+  // Parsing additional links (including Spotify & TIDAL extensibility)
+  const sp = parseClientAdditionalLink('https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT')
+  assert.equal('error' in sp, false)
+  assert.equal(sp.provider, 'spotify')
+  assert.equal(sp.external_id, '4cOdK2wGLETKBW3PvgPWqT')
+
+  assert.equal(formatDuration(222000), '3:42')
+
+  // Client-side zero-API filtering
+  const sampleUnified = [
+    {
+      id: '1', entity_type: 'track', title: 'Судно', artist_name: 'Молчат Дома', album_title: 'Этажи', cover_url: null, duration_ms: 141000, release_date: '2018', track_count: null, isrc: null, musicbrainz_recording_id: null, musicbrainz_release_id: null,
+      primary_provider: 'yandex_music', primary_external_id: '1', primary_url: 'https://music.yandex.ru/track/1', link_type: 'track',
+      additional_links: [{ provider: 'apple_music', external_id: '2', url: 'https://music.apple.com/us/song/2', link_type: 'track', verification_status: 'matched' }],
+      available_links: [
+        { provider: 'yandex_music', external_id: '1', url: 'https://music.yandex.ru/track/1', link_type: 'track', verification_status: 'verified' },
+        { provider: 'apple_music', external_id: '2', url: 'https://music.apple.com/us/song/2', link_type: 'track', verification_status: 'matched' },
+      ],
+      metadata_source: 'yandex_music', metadata_confidence: 'high',
+    },
+    {
+      id: '2', entity_type: 'album', title: 'Этажи', artist_name: 'Молчат Дома', album_title: 'Этажи', cover_url: null, duration_ms: null, release_date: '2018', track_count: 9, isrc: null, musicbrainz_recording_id: null, musicbrainz_release_id: null,
+      primary_provider: 'apple_music', primary_external_id: '9', primary_url: 'https://music.apple.com/us/album/9', link_type: 'album',
+      additional_links: [],
+      available_links: [{ provider: 'apple_music', external_id: '9', url: 'https://music.apple.com/us/album/9', link_type: 'album', verification_status: 'verified' }],
+      metadata_source: 'apple_music', metadata_confidence: 'medium',
+    },
+  ]
+  assert.equal(filterUnifiedResults(sampleUnified, 'apple_music', 'all').length, 2, 'apple_music filter matches merged tracks and apple albums')
+  assert.equal(filterUnifiedResults(sampleUnified, 'yandex_music', 'all').length, 1)
+  assert.equal(filterUnifiedResults(sampleUnified, 'all', 'album').length, 1)
+
+  // Provider status diagnostics distinguish partial failure vs total outage vs ok
+  assert.equal(summarizeProviderStatuses([
+    { provider: 'yandex_music', status: 'ok', result_count: 3, duration_ms: 120 },
+    { provider: 'youtube', status: 'quota_exceeded', result_count: 0, duration_ms: 80 },
+  ], 3).level, 'partial')
+  assert.equal(summarizeProviderStatuses([
+    { provider: 'yandex_music', status: 'error', result_count: 0, duration_ms: 120 },
+    { provider: 'apple_music', status: 'timeout', result_count: 0, duration_ms: 4500 },
+  ], 0).level, 'all_failed')
+
+  // Switching primary link preserves former primary inside additional links
+  const entry = {
+    id: 'e1', kind: 'track', user_id: 'u1', nickname: 'Alex', title: 'Судно', artist: 'Молчат Дома',
+    source: 'yandex_music', external_url: 'https://music.yandex.ru/track/1', primary_external_id: '1', link_type: 'track',
+    cover_url: null, like_count: 0, liked: false,
+    additional_links: [
+      { provider: 'apple_music', external_id: '2', url: 'https://music.apple.com/us/song/2', link_type: 'track', verification_status: 'matched' },
+      { provider: 'youtube', external_id: 'HR5zpFs7fQg', url: 'https://www.youtube.com/watch?v=HR5zpFs7fQg', link_type: 'video', verification_status: 'matched' },
+    ],
+  }
+  const collected = collectEntryLinks(entry)
+  const swapped = switchPrimaryLink(collected.primary, collected.additional, 'https://music.apple.com/us/song/2')
+  assert.equal(swapped.primary.provider, 'apple_music')
+  assert.deepEqual(swapped.additional.map((l) => l.provider), ['yandex_music', 'youtube'])
+
+  // TrackFeed displays clickable additional platform links with data-export-ignore="true"
+  const feedHtml = renderToStaticMarkup(createElement(TrackFeed, {
+    date: '2026-12-16',
+    tracks: [entry],
+    userId: 'u1',
+    isAdmin: false,
+    editingId: null,
+    removingId: null,
+    onLike() {},
+    onToggleEdit() {},
+    onRemove() {},
+    onOpenCover() {},
+  }))
+  assert.match(feedHtml, /class="entry-links-row" data-export-ignore="true"/)
+  assert.match(feedHtml, /href="https:\/\/music\.apple\.com\/us\/song\/2"/)
+  assert.match(feedHtml, /href="https:\/\/www\.youtube\.com\/watch\?v=HR5zpFs7fQg"/)
+
+  // TrackAdder in edit mode exposes LinksManager for existing multi-platform entry
+  const editAdderHtml = renderToStaticMarkup(createElement(TrackAdder, {
+    day: '2026-12-16',
+    signedIn: true,
+    isAdmin: false,
+    profile: { nickname: 'Alex' },
+    replaceId: entry.id,
+    replaceEntry: entry,
+    onNeedAuth() {},
+    onProfile() {},
+    onPublished() {},
+  }))
+  assert.match(editAdderHtml, /Ссылки на платформы \(3\)/)
+  assert.match(editAdderHtml, /Apple Music/)
+  assert.match(editAdderHtml, /YouTube/)
 })
