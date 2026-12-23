@@ -3,13 +3,13 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
 } from 'react'
 
 type Phase = 'closed' | 'opening' | 'open' | 'closing'
 
-const TRANSITION_MS = 210
+// Matches `--dur-collapse: 230ms` in styles.css so both expand and collapse settle cleanly
+const TRANSITION_MS = 235
 
 const useIsoLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
 
@@ -53,6 +53,7 @@ export function Expandable({
   children,
 }: ExpandableProps) {
   const [phase, setPhase] = useState<Phase>(() => (open ? 'open' : 'closed'))
+  const [revealed, setRevealed] = useState<boolean>(open)
   const panelRef = useRef<HTMLDivElement>(null)
   const innerRef = useRef<HTMLDivElement>(null)
   const timerRef = useRef<number | null>(null)
@@ -66,7 +67,7 @@ export function Expandable({
     cachedChildrenRef.current = children
   }
 
-  // Keep DOM `inert` synchronized so hidden or closing dropdowns cannot receive Tab focus or clicks
+  // Keep DOM `inert` synchronized so hidden or closing panels cannot receive Tab focus or clicks
   useIsoLayoutEffect(() => {
     const el = panelRef.current as (HTMLDivElement & { inert?: boolean }) | null
     if (el) el.inert = !open
@@ -94,11 +95,12 @@ export function Expandable({
     }
 
     if (prefersReducedMotion()) {
+      panel.style.height = ''
       if (open) {
-        panel.style.height = 'auto'
+        setRevealed(true)
         setPhase('open')
       } else {
-        panel.style.height = '0px'
+        setRevealed(false)
         cachedChildrenRef.current = null
         setPhase('closed')
       }
@@ -106,28 +108,36 @@ export function Expandable({
     }
 
     if (open) {
+      // Lock live starting height (0px from closed, or live pixel height if reversing mid-collapse)
       const startHeight = panel.getBoundingClientRect().height
       panel.style.height = `${startHeight}px`
       setPhase('opening')
 
       rafRef.current = window.requestAnimationFrame(() => {
         rafRef.current = null
+        const curPanel = panelRef.current
         const inner = innerRef.current
+        if (!curPanel) return
         const target = inner ? inner.offsetHeight : 0
         lastHeightRef.current = target
-        void panel.offsetHeight
-        panel.style.height = `${target}px`
+        void curPanel.offsetHeight
+        curPanel.style.height = `${target}px`
+        setRevealed(true)
 
         timerRef.current = window.setTimeout(() => {
           timerRef.current = null
-          if (panelRef.current) panelRef.current.style.height = 'auto'
+          if (panelRef.current && prevOpenRef.current) {
+            panelRef.current.style.height = ''
+          }
           setPhase('open')
         }, TRANSITION_MS)
       })
     } else {
+      // Lock live pixel height before transitioning to 0px so collapse animates identically to expand
       const currentHeight = panel.getBoundingClientRect().height
       if (currentHeight <= 1) {
-        panel.style.height = '0px'
+        panel.style.height = ''
+        setRevealed(false)
         cachedChildrenRef.current = null
         setPhase('closed')
         return
@@ -139,10 +149,17 @@ export function Expandable({
 
       rafRef.current = window.requestAnimationFrame(() => {
         rafRef.current = null
-        if (panelRef.current) panelRef.current.style.height = '0px'
+        const curPanel = panelRef.current
+        if (!curPanel) return
+        void curPanel.offsetHeight
+        curPanel.style.height = '0px'
+        setRevealed(false)
 
         timerRef.current = window.setTimeout(() => {
           timerRef.current = null
+          if (panelRef.current && !prevOpenRef.current) {
+            panelRef.current.style.height = ''
+          }
           cachedChildrenRef.current = null
           setPhase('closed')
         }, TRANSITION_MS)
@@ -189,7 +206,7 @@ export function Expandable({
         resizeTimerRef.current = window.setTimeout(() => {
           resizeTimerRef.current = null
           if (panelRef.current && prevOpenRef.current) {
-            panelRef.current.style.height = 'auto'
+            panelRef.current.style.height = ''
           }
         }, TRANSITION_MS)
       }
@@ -214,7 +231,6 @@ export function Expandable({
 
   const shouldRenderContent = !unmountOnExit || open || phase !== 'closed'
   const activeChildren = open ? children : (unmountOnExit ? cachedChildrenRef.current : children)
-  const initialStyle: CSSProperties = phase === 'open' ? { height: 'auto' } : phase === 'closed' ? { height: 0 } : {}
 
   return (
     <div
@@ -223,11 +239,10 @@ export function Expandable({
       className={[
         'expandable',
         `is-${phase}`,
-        (open || phase === 'opening') && 'is-expanded',
+        revealed && 'is-expanded',
         className,
       ].filter(Boolean).join(' ')}
       aria-hidden={!open}
-      style={initialStyle}
     >
       <div
         ref={innerRef}

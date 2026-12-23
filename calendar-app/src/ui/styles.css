@@ -1067,6 +1067,7 @@ footer {
   transition: height var(--dur-collapse) var(--ease-out);
 }
 .expandable.is-closed {
+  height: 0;
   visibility: hidden;
   pointer-events: none;
 }
@@ -1076,11 +1077,11 @@ footer {
 .expandable-inner {
   min-width: 0;
   opacity: 0;
-  transform: translateY(-4px) scale(.994);
+  transform: translateY(-4px) scale(.995);
   transform-origin: top center;
   transition:
-    opacity 180ms var(--ease-out),
-    transform 205ms var(--ease-out);
+    opacity var(--dur-collapse) var(--ease-out),
+    transform var(--dur-collapse) var(--ease-out);
 }
 .expandable.is-expanded > .expandable-inner {
   opacity: 1;
@@ -1680,53 +1681,30 @@ footer {
   flex: none;
 }
 
-/* Web-only partial collapse for multi-entry user groups (PNG exports always use full group data) */
+/* Web-only collapsible user publication lists (PNG exports always use full group data) */
 .group-tracks-wrap {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-.group-tracks-shell {
-  position: relative;
-  min-width: 0;
-  overflow: hidden;
-  padding-top: 3px;
-  margin-top: -3px;
-  transition: max-height 250ms var(--ease-out);
-}
-.group-tracks-shell.is-expanded:not(.is-animating) {
-  overflow: visible;
-}
-.group-fade-overlay {
-  position: absolute;
-  inset: auto 0 0 0;
-  z-index: 3;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
-  padding-top: 26px;
-  border-radius: 0 0 var(--r-md) var(--r-md);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--md-surface-container-low) 0%, transparent) 0%,
-    color-mix(in srgb, var(--md-surface-container-low) 68%, transparent) 46%,
-    color-mix(in srgb, var(--md-surface-container-low) 94%, transparent) 100%
-  );
+  min-width: 0;
 }
-.group-expand-bar {
+.group-tracks-extra {
   width: 100%;
-  min-height: 32px;
-  padding: 5px 10px;
+  min-width: 0;
+}
+.group-tracks-extra-inner {
+  padding-top: 6px;
+}
+.group-toggle-btn {
+  width: 100%;
+  min-height: 36px;
+  margin-top: 6px;
+  padding: 6px 12px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  border: 0;
-  border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 78%, transparent);
-  border-radius: 0 0 var(--r-md) var(--r-md);
-  background: color-mix(in srgb, var(--md-surface-container-low) 78%, transparent);
-  backdrop-filter: blur(4px);
-  color: var(--md-primary);
+  border-radius: var(--r-md);
+  border: 1px solid var(--md-outline-variant);
   font: 600 12px/1.2 var(--font-body);
   appearance: none;
   -webkit-appearance: none;
@@ -1735,42 +1713,30 @@ footer {
     color var(--dur-fast) var(--ease-out),
     border-color var(--dur-fast) var(--ease-out);
 }
-.group-expand-bar:hover,
-.group-expand-bar:focus-visible {
-  background: color-mix(in srgb, var(--md-primary-container) 56%, var(--md-surface-container-low));
-  border-top-color: var(--md-primary);
+.group-toggle-btn.is-collapsed {
+  background: var(--md-surface-container);
+  color: var(--md-primary);
+}
+.group-toggle-btn.is-collapsed:hover,
+.group-toggle-btn.is-collapsed:focus-visible {
+  background: color-mix(in srgb, var(--md-primary-container) 56%, var(--md-surface-container));
+  border-color: var(--md-primary);
   color: var(--md-on-primary-container);
 }
-.group-collapse-bar {
-  width: 100%;
-  min-height: 30px;
-  padding: 4px 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  border: 1px solid transparent;
-  border-top-color: color-mix(in srgb, var(--md-outline-variant) 64%, transparent);
-  border-radius: var(--r-sm);
+.group-toggle-btn.is-expanded {
+  border-color: color-mix(in srgb, var(--md-outline-variant) 68%, transparent);
   background: transparent;
   color: var(--md-on-surface-variant);
-  font: 600 12px/1.2 var(--font-body);
-  appearance: none;
-  -webkit-appearance: none;
-  transition:
-    background-color var(--dur-fast) var(--ease-out),
-    color var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
 }
-.group-collapse-bar:hover,
-.group-collapse-bar:focus-visible {
+.group-toggle-btn.is-expanded:hover,
+.group-toggle-btn.is-expanded:focus-visible {
   background: var(--md-surface-container);
   border-color: var(--md-outline-variant);
   color: var(--md-on-surface);
 }
 .group-toggle-chevron {
   flex: none;
-  transition: transform var(--dur-fast) var(--ease-out);
+  transition: transform var(--dur-collapse) var(--ease-out);
 }
 .group-toggle-chevron.is-up {
   transform: rotate(180deg);
@@ -2407,7 +2373,7 @@ footer {
   /* Comfortable 34px mobile tap targets that stay compact on the same horizontal row as text */
   .action-icon-btn { width: 34px; height: 34px; }
   .chip-btn { min-height: 34px; padding: 0 9px; }
-  .group-expand-bar, .group-collapse-bar { min-height: 36px; }
+  .group-toggle-btn { min-height: 38px; }
   .cover { width: 42px; height: 42px; }
   .cover.is-album, .cover-btn.is-album .cover, .cover-static.is-album .cover { width: 44px; height: 44px; }
 

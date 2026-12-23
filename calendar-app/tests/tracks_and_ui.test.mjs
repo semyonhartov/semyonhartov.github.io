@@ -554,7 +554,8 @@ test('Multi-platform client helpers: URL checks, client-side filters, provider s
   assert.equal((feedHtml.match(/href="https:\/\/music\.yandex\.ru\/track\/1"/g) ?? []).length, 1, 'primary URL appears ONLY on the main clickable title')
   assert.match(feedHtml, /href="https:\/\/music\.apple\.com\/us\/song\/2"/)
   assert.match(feedHtml, /href="https:\/\/www\.youtube\.com\/watch\?v=HR5zpFs7fQg"/)
-  assert.doesNotMatch(feedHtml, /group-tracks-shell/, 'user with one publication has no collapse wrapper')
+  assert.doesNotMatch(feedHtml, /group-tracks-wrap/, 'user with one publication has no collapse wrapper or button')
+  assert.doesNotMatch(feedHtml, /group-toggle-btn/, 'user with one publication has no expand/collapse button')
 
   // TrackAdder in edit mode exposes LinksManager for existing multi-platform entry
   const editAdderHtml = renderToStaticMarkup(createElement(TrackAdder, {
@@ -697,7 +698,10 @@ test('Section 18 regressions: PNG like counts & dynamic width, normalized URL de
   assert.ok(publishBlock.includes('reloadTracks()'))
   assert.ok(!publishBlock.includes('setAdderOpen(false)'), 'DayDialog keeps Add Track/Album dropdown open after publish')
 
-  // 18.5: Web-only collapsible user publication lists (1 item = full, 2+ items = partial preview; PNG always exports full list)
+  // 18.5: Web-only collapsible user publication lists:
+  // - 1 item: full list, no toggle button
+  // - 2+ items (collapsed): exactly 1 complete publication visible, hidden entries unmounted inside closed Expandable (zero peeking),
+  //   separate rounded-rectangle toggle button directly below; PNG always exports full list!
   assert.equal(formatShowAllPublications(2), 'Показать все 2 публикации')
   assert.equal(formatShowAllPublications(8), 'Показать все 8 публикаций')
   assert.equal(formatShowAllPublications(21), 'Показать все публикации (21)')
@@ -714,9 +718,36 @@ test('Section 18 regressions: PNG like counts & dynamic width, normalized URL de
     onRemove() {},
     onOpenCover() {},
   }))
-  assert.match(twoHtml, /class="group-tracks-shell is-collapsed" data-collapsed="true"/)
-  assert.match(twoHtml, /class="group-fade-overlay" data-export-ignore="true"/)
+  assert.match(twoHtml, /class="group-tracks-wrap" data-collapsed="true"/)
+  assert.match(twoHtml, /Песня 1/, 'first publication is completely visible when collapsed')
+  assert.doesNotMatch(twoHtml, /Песня 2/, 'second publication never peeks through when collapsed')
+  assert.doesNotMatch(twoHtml, /group-fade-overlay/, 'no broken overlay covering the next publication')
+  assert.match(twoHtml, /class="expandable is-closed group-tracks-extra" aria-hidden="true"/)
+  assert.match(twoHtml, /class="group-toggle-btn is-collapsed" data-export-ignore="true" aria-expanded="false"/)
   assert.match(twoHtml, />Показать все 2 публикации</)
+
+  // Editing an entry inside a multi-item group forces expanded state so all publications & editor are visible
+  const expandedHtml = renderToStaticMarkup(createElement(TrackFeed, {
+    date: '2026-12-16',
+    tracks: likeEntries.slice(0, 3),
+    userId: 'u1',
+    isAdmin: false,
+    editingId: likeEntries[1].id,
+    removingId: null,
+    onLike() {},
+    onToggleEdit() {},
+    onRemove() {},
+    onOpenCover() {},
+  }))
+  assert.match(expandedHtml, /class="group-tracks-wrap" data-collapsed="false"/)
+  assert.match(expandedHtml, /Песня 1/)
+  assert.match(expandedHtml, /Песня 2/)
+  assert.match(expandedHtml, /Песня 3/)
+
+  // Symmetric Expandable animation guard: never mixes React inline `style` with imperative `panel.style.height`
+  const expandableSrc = readFileSync(new URL('../src/ui/Expandable.tsx', import.meta.url), 'utf8')
+  assert.doesNotMatch(expandableSrc, /style=\{initialStyle\}/, 'Expandable avoids React style clobbering during collapse animation')
+
   // Full export layout still includes all 7 entries regardless of collapsed web state
   assert.equal(likePlan.items.length, 7)
 
@@ -773,8 +804,11 @@ test('Section 18 regressions: PNG like counts & dynamic width, normalized URL de
   assert.ok(longDayPlan.titleLines.length >= 2)
   assert.ok(longDayPlan.descriptionLines.length >= 2)
 
-  // Web CSS widths remain unchanged (export-only isolation!)
+  // Web CSS widths remain unchanged (export-only isolation!) & symmetric expand/collapse styles verified
   const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8')
   assert.match(css, /\.tracks\s*\{\s*list-style:\s*none;\s*margin:\s*0;\s*padding:\s*0;\s*display:\s*grid;/, 'web .tracks grid layout preserved')
   assert.match(css, /\.track\s*\{[\s\S]*width:\s*100%;/, 'web .track card width preserved unchanged')
+  assert.match(css, /\.expandable\.is-closed\s*\{[\s\S]*height:\s*0;/, 'closed Expandable enforces height: 0 in CSS without inline style conflicts')
+  assert.match(css, /\.expandable-inner\s*\{[\s\S]*opacity var\(--dur-collapse\) var\(--ease-out\),[\s\S]*transform var\(--dur-collapse\) var\(--ease-out\)/, 'inner fade/motion matches height transition duration and easing symmetrically')
+  assert.match(css, /\.group-toggle-btn\s*\{[\s\S]*border-radius:\s*var\(--r-md\);/, 'expand/collapse button uses rounded-rectangle proportions matching track cards')
 })
