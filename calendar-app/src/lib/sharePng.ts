@@ -9,14 +9,16 @@ import type { ThemeMode } from './types'
  * Architectural principles:
  * - Exports are standalone visual compositions built directly from structured day/user data,
  *   NEVER screenshots of the live interactive DOM.
- * - Fixed social-media composition width (`EXPORT_CARD_WIDTH = 600` logical px @ 3x DPI = 1800px wide),
- *   unaffected by browser viewport width, scrollbars, scroll offset, or offscreen clipping.
+ * - Dynamic content-aware export width (`MIN_*_EXPORT_WIDTH` .. `EXPORT_CARD_WIDTH = 600` logical px @ 3x DPI),
+ *   unaffected by browser viewport width, scrollbars, live web card widths, or collapsed UI state.
  * - Interactive controls (download buttons, edit/delete/like/reorder buttons, drag handles,
  *   cover zoom overlays, external-link icons) do not exist in the export templates and reserve 0px.
- * - Text wrapping is computed purely against the export content boundaries.
+ * - Text wrapping is computed purely against the computed export content boundaries.
  */
 
 export const EXPORT_CARD_WIDTH = 600
+export const MIN_DAY_CARD_EXPORT_WIDTH = 380
+export const MIN_USER_GROUP_EXPORT_WIDTH = 340
 const DEFAULT_EXPORT_SCALE = 3
 const MAX_CANVAS_DIMENSION = 14_400
 
@@ -133,6 +135,27 @@ export interface UserGroupExportLayout {
   footerLeftLines: string[]
   footerRightText: string
   footerRightWidth: number
+}
+
+/**
+ * Normalizes a publication's like count for static PNG export rendering.
+ * - 0 likes -> `null` (omitted)
+ * - 1 like  -> `null` (preserves existing single-like visual behavior)
+ * - >1 likes -> exact integer count
+ * Accepts numbers, numeric strings, and bigints so PostgreSQL/PostgREST serialization never drops counts.
+ */
+export function normalizeExportLikeCount(value: unknown): number | null {
+  const num =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'bigint'
+        ? Number(value)
+        : typeof value === 'string' && value.trim() !== ''
+          ? Number(value.trim())
+          : NaN
+  if (!Number.isFinite(num)) return null
+  const count = Math.floor(num)
+  return count > 1 ? count : null
 }
 
 /** Deterministic fallback text measurer used in headless/Node unit tests when Canvas 2D is absent. */
@@ -253,11 +276,9 @@ export function layoutDayCardExport(
   data: DayCardExportData,
   measure: TextMeasurer = approximateTextMeasurer,
 ): DayCardExportLayout {
-  const width = Math.max(320, Math.round(data.width ?? EXPORT_CARD_WIDTH))
   const padX = 28
   const padTop = 26
   const padBottom = 28
-  const contentWidth = width - padX * 2
 
   const seed = isHex(data.accentColor) ? data.accentColor.toLowerCase() : seasonAccent(data.date).toLowerCase()
   const palette = generateTonalSpotPalette(seed, data.mode)
@@ -265,23 +286,53 @@ export function layoutDayCardExport(
   const dateFont = `700 11.5px ${FONT_BODY}`
   const dateText = formatLongDate(data.date).toLocaleUpperCase('ru-RU')
   const datePillHeight = 26
-  const datePillWidth = Math.min(contentWidth * 0.68, Math.ceil(measure(dateText, dateFont, 0.7) + 22))
+  const naturalDatePillWidth = Math.ceil(measure(dateText, dateFont, 0.7) + 22)
   const brandFont = `600 13px ${FONT_DISPLAY}`
   const brandText = 'trackadvent'
+  const brandBlockWidth = 23 + 7 + Math.ceil(measure(brandText, brandFont, -0.25))
   const metaY = padTop
 
-  const headingTop = metaY + datePillHeight + 18
   const cleanIcon = data.icon?.trim() || null
   const iconSize = 44
   const iconGap = 14
-  const iconBox = cleanIcon ? { x: padX, y: headingTop, size: iconSize } : null
-
-  const titleX = cleanIcon ? padX + iconSize + iconGap : padX
-  const titleMaxWidth = cleanIcon ? contentWidth - iconSize - iconGap : contentWidth
   const titleFont = `600 24px ${FONT_DISPLAY}`
   const titleLineHeight = 31
   const titleLetterSpacing = -0.45
   const cleanTitle = data.title.trim() || 'Тема дня'
+
+  const descriptionFont = `400 15.5px ${FONT_BODY}`
+  const descriptionLineHeight = 23.5
+  const cleanDesc = data.description?.trim() ?? ''
+
+  // Dynamic content-aware export width (PNG-only; does not affect web card layout).
+  const metaRowNeeded = padX * 2 + naturalDatePillWidth + 24 + brandBlockWidth
+  const titleSingleLineNeeded =
+    padX * 2 +
+    (cleanIcon ? iconSize + iconGap : 0) +
+    Math.ceil(measure(cleanTitle, titleFont, titleLetterSpacing)) +
+    6
+  const descParagraphWidths = cleanDesc
+    ? cleanDesc.replace(/\r\n/g, '\n').split('\n').map((p) => Math.ceil(measure(p.trim(), descriptionFont, 0)))
+    : [0]
+  const descSingleLineNeeded = cleanDesc ? padX * 2 + Math.max(...descParagraphWidths) + 6 : 0
+
+  const preferredWidth = Math.max(
+    MIN_DAY_CARD_EXPORT_WIDTH,
+    metaRowNeeded,
+    titleSingleLineNeeded,
+    descSingleLineNeeded,
+  )
+  const width = data.width !== undefined
+    ? Math.max(320, Math.round(data.width))
+    : Math.min(EXPORT_CARD_WIDTH, preferredWidth)
+  const contentWidth = width - padX * 2
+  const datePillWidth = Math.min(contentWidth * 0.68, naturalDatePillWidth)
+
+  const headingTop = metaY + datePillHeight + 18
+  const iconBox = cleanIcon ? { x: padX, y: headingTop, size: iconSize } : null
+
+  const titleX = cleanIcon ? padX + iconSize + iconGap : padX
+  const titleMaxWidth = cleanIcon ? contentWidth - iconSize - iconGap : contentWidth
   const titleLines = wrapTextLines(
     cleanTitle,
     titleMaxWidth,
@@ -297,9 +348,6 @@ export function layoutDayCardExport(
   // Full export content width for description — zero space reserved for any corner download button.
   const descriptionX = padX
   const descriptionMaxWidth = contentWidth
-  const descriptionFont = `400 15.5px ${FONT_BODY}`
-  const descriptionLineHeight = 23.5
-  const cleanDesc = data.description?.trim() ?? ''
   const descriptionLines = cleanDesc
     ? wrapTextLines(cleanDesc, descriptionMaxWidth, (s) => measure(s, descriptionFont, 0))
     : []
@@ -356,11 +404,9 @@ export function layoutUserGroupExport(
   data: UserGroupExportData,
   measure: TextMeasurer = approximateTextMeasurer,
 ): UserGroupExportLayout {
-  const width = Math.max(320, Math.round(data.width ?? EXPORT_CARD_WIDTH))
   const padX = 18
   const padTop = 16
   const padBottom = 12
-  const contentWidth = width - padX * 2
 
   const seed = isHex(data.accentColor) ? data.accentColor.toLowerCase() : seasonAccent(data.date).toLowerCase()
   const palette = generateTonalSpotPalette(seed, data.mode)
@@ -378,17 +424,115 @@ export function layoutUserGroupExport(
     : 0
   const delegatedBadgeHeight = 19
 
+  const itemsFontTitle = `600 13.5px ${FONT_BODY}`
+  const itemsTitleLineHeight = 17
+  const itemsFontMeta = `400 11.5px ${FONT_BODY}`
+  const itemsMetaLineHeight = 15
+  const itemsFontLike = `600 12px ${FONT_BODY}`
+  const kindBadgeFont = `700 9px ${FONT_BODY}`
+
+  const footerFont = `600 11px ${FONT_BODY}`
+  const footerLineHeight = 14
+  const footerRightText = 't. trackadvent'
+  const footerRightWidth = Math.ceil(measure(footerRightText, footerFont, 0))
+  const dateLabel = formatLongDate(data.date)
+  const footerLeftRaw = data.dayTitle?.trim() ? `${dateLabel} · ${data.dayTitle.trim()}` : dateLabel
+
+  // Pass 1: Prepare normalized publication fields & compute content-aware dynamic PNG width
+  // (strictly for PNG exports; interactive web buttons reserve 0px and never influence width).
+  const preparedEntries = group.entries.map((entry) => {
+    const isAlbum = entry.kind === 'album'
+    const entryDelegated = isDelegatedTrack(entry)
+    const itemPadX = 9
+    const itemPadY = isAlbum ? 7 : 6
+    const coverSize = isAlbum ? 38 : 36
+    const coverGap = 10
+
+    const likeCount = normalizeExportLikeCount(entry.like_count)
+    const likeText = likeCount !== null ? String(likeCount) : ''
+    const likeWidth = likeCount !== null ? Math.ceil(15 + measure(likeText, itemsFontLike, 0)) : 0
+    const likeGap = likeCount !== null ? 10 : 0
+
+    const badgeText = isAlbum ? 'АЛЬБОМ' : (!group.isDelegated && entryDelegated ? 'ПО ЗАЯВКЕ' : null)
+    const badgeHeight = badgeText ? 14 : 0
+    const badgeWidth = badgeText ? Math.ceil(measure(badgeText, kindBadgeFont, 0.4) + 10) : 0
+    const badgeInlineGap = badgeText ? 6 : 0
+
+    const cleanTitle = entry.title.trim() || 'Без названия'
+    const albumCount = isAlbum ? formatTrackCount(entry.track_count ?? entry.album_tracks?.length) : null
+    const releaseLabel = isAlbum ? formatReleaseDate(entry.release_date) : null
+    const metaString = [
+      entry.artist?.trim() || 'Исполнитель не указан',
+      releaseLabel,
+      albumCount,
+    ].filter(Boolean).join(' · ')
+
+    const titleNaturalWidth = Math.ceil(measure(cleanTitle, itemsFontTitle, 0))
+    const metaNaturalWidth = Math.ceil(
+      (badgeText ? badgeWidth + badgeInlineGap : 0) + measure(metaString, itemsFontMeta, 0),
+    )
+    const naturalRowWidth =
+      padX * 2 +
+      itemPadX * 2 +
+      coverSize +
+      coverGap +
+      Math.max(titleNaturalWidth, metaNaturalWidth) +
+      likeWidth +
+      likeGap +
+      12
+
+    return {
+      entry,
+      isAlbum,
+      entryDelegated,
+      itemPadX,
+      itemPadY,
+      coverSize,
+      coverGap,
+      likeCount,
+      likeText,
+      likeWidth,
+      likeGap,
+      badgeText,
+      badgeHeight,
+      badgeWidth,
+      badgeInlineGap,
+      cleanTitle,
+      metaString,
+      naturalRowWidth,
+    }
+  })
+
+  const cleanNick = group.nickname.trim() || 'Участник'
+  const singleLineMeasure = measure(cleanNick, nicknameFont, 0)
+  const headerNeeded = padX * 2 + Math.ceil(singleLineMeasure) + (group.isDelegated ? delegatedBadgeWidth + 8 : 0) + 6
+  const maxRowNeeded = preparedEntries.reduce((max, p) => Math.max(max, p.naturalRowWidth), 0)
+  const footerDateFloor = padX * 2 + Math.ceil(measure(dateLabel, footerFont, 0)) + 18 + footerRightWidth
+  const footerFullSingle = padX * 2 + Math.ceil(measure(footerLeftRaw, footerFont, 0)) + 18 + footerRightWidth
+  // Let short/medium day titles expand modestly without letting a very long day title bloat a compact track card
+  const footerPreferred = Math.max(footerDateFloor, Math.min(440, footerFullSingle))
+
+  const preferredWidth = Math.max(
+    MIN_USER_GROUP_EXPORT_WIDTH,
+    headerNeeded,
+    maxRowNeeded,
+    footerPreferred,
+  )
+  const width = data.width !== undefined
+    ? Math.max(320, Math.round(data.width))
+    : Math.min(EXPORT_CARD_WIDTH, preferredWidth)
+  const contentWidth = width - padX * 2
+
   const singleLineNickWidth = group.isDelegated
     ? contentWidth - delegatedBadgeWidth - 8
     : contentWidth
 
-  const singleLineMeasure = measure(group.nickname, nicknameFont, 0)
   let nicknameLines: string[]
   let delegatedBadge: UserGroupExportLayout['delegatedBadge'] = null
   let headerBottom: number
 
   if (group.isDelegated && singleLineMeasure <= singleLineNickWidth) {
-    nicknameLines = [group.nickname]
+    nicknameLines = [cleanNick]
     const badgeX = Math.min(
       padX + contentWidth - delegatedBadgeWidth,
       Math.ceil(nicknameX + singleLineMeasure + 8),
@@ -402,7 +546,7 @@ export function layoutUserGroupExport(
     }
     headerBottom = nicknameY + nicknameLineHeight
   } else {
-    nicknameLines = wrapTextLines(group.nickname, contentWidth, (s) => measure(s, nicknameFont, 0))
+    nicknameLines = wrapTextLines(cleanNick, contentWidth, (s) => measure(s, nicknameFont, 0))
     if (!nicknameLines.length) nicknameLines = ['Участник']
     const nickBlockHeight = nicknameLines.length * nicknameLineHeight
     let curBottom = nicknameY + nickBlockHeight
@@ -419,55 +563,39 @@ export function layoutUserGroupExport(
     headerBottom = curBottom
   }
 
-  const itemsFontTitle = `600 13.5px ${FONT_BODY}`
-  const itemsTitleLineHeight = 17
-  const itemsFontMeta = `400 11.5px ${FONT_BODY}`
-  const itemsMetaLineHeight = 15
-  const itemsFontLike = `600 11.5px ${FONT_BODY}`
-  const kindBadgeFont = `700 9px ${FONT_BODY}`
-
+  // Pass 2: Wrap every publication strictly against the computed export content boundaries
   const items: ExportTrackItemLayout[] = []
   let cursorY = headerBottom + 10
   const itemGap = 4
 
-  for (const entry of group.entries) {
-    const isAlbum = entry.kind === 'album'
-    const entryDelegated = isDelegatedTrack(entry)
-    const itemPadX = 9
-    const itemPadY = isAlbum ? 7 : 6
-    const coverSize = isAlbum ? 38 : 36
-    const coverGap = 10
+  for (const p of preparedEntries) {
+    const {
+      entry,
+      isAlbum,
+      entryDelegated,
+      itemPadX,
+      itemPadY,
+      coverSize,
+      coverGap,
+      likeCount,
+      likeText,
+      likeWidth,
+      likeGap,
+      badgeText,
+      badgeHeight,
+      badgeWidth,
+      badgeInlineGap,
+      cleanTitle,
+      metaString,
+    } = p
 
     const itemX = padX
     const itemWidth = contentWidth
     const textX = itemX + itemPadX + coverSize + coverGap
     const fullTextWidth = itemWidth - itemPadX * 2 - coverSize - coverGap
-
-    // Static like count is shown ONLY when like_count > 1; 0 and 1 reserve 0px.
-    const rawLikes = typeof entry.like_count === 'number' && Number.isFinite(entry.like_count)
-      ? Math.floor(entry.like_count)
-      : 0
-    const likeCount = rawLikes > 1 ? rawLikes : null
-    const likeText = likeCount !== null ? String(likeCount) : ''
-    const likeWidth = likeCount !== null ? Math.ceil(13 + measure(likeText, itemsFontLike, 0)) : 0
-    const likeGap = likeCount !== null ? 10 : 0
     const textMaxWidth = fullTextWidth - likeWidth - likeGap
 
-    const badgeText = isAlbum ? 'АЛЬБОМ' : (!group.isDelegated && entryDelegated ? 'ПО ЗАЯВКЕ' : null)
-    const badgeHeight = badgeText ? 14 : 0
-    const badgeWidth = badgeText ? Math.ceil(measure(badgeText, kindBadgeFont, 0.4) + 10) : 0
-    const badgeInlineGap = badgeText ? 6 : 0
-
-    const cleanTitle = entry.title.trim() || 'Без названия'
     const titleLines = wrapTextLines(cleanTitle, textMaxWidth, (s) => measure(s, itemsFontTitle, 0))
-
-    const albumCount = isAlbum ? formatTrackCount(entry.track_count ?? entry.album_tracks?.length) : null
-    const releaseLabel = isAlbum ? formatReleaseDate(entry.release_date) : null
-    const metaString = [
-      entry.artist?.trim() || 'Исполнитель не указан',
-      releaseLabel,
-      albumCount,
-    ].filter(Boolean).join(' · ')
 
     const metaFirstLineX = badgeText ? textX + badgeWidth + badgeInlineGap : textX
     const metaFirstLineLimit = badgeText ? textMaxWidth - badgeWidth - badgeInlineGap : textMaxWidth
@@ -534,13 +662,7 @@ export function layoutUserGroupExport(
   if (items.length > 0) cursorY -= itemGap
 
   const footerY = Math.ceil(cursorY + padBottom)
-  const footerFont = `600 11px ${FONT_BODY}`
-  const footerLineHeight = 14
-  const footerRightText = 't. trackadvent'
-  const footerRightWidth = Math.ceil(measure(footerRightText, footerFont, 0))
-  const dateLabel = formatLongDate(data.date)
-  const footerLeftRaw = data.dayTitle?.trim() ? `${dateLabel} · ${data.dayTitle.trim()}` : dateLabel
-  const footerLeftMaxWidth = Math.max(140, contentWidth - footerRightWidth - 14)
+  const footerLeftMaxWidth = Math.max(120, contentWidth - footerRightWidth - 14)
   const footerLeftLines = wrapTextLines(footerLeftRaw, footerLeftMaxWidth, (s) => measure(s, footerFont, 0))
   const footerHeight = Math.max(30, Math.ceil(footerLeftLines.length * footerLineHeight + 14))
   const height = footerY + footerHeight
@@ -916,27 +1038,12 @@ export async function renderDayCardPngBlob(data: DayCardExportData): Promise<Blo
   return await canvasToPngBlob(canvas)
 }
 
-/** Renders the standalone User Daily Track/Album Collection PNG blob. */
-export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise<Blob> {
-  await ensureExportFontsLoaded()
-
-  const probe = document.createElement('canvas')
-  const probeCtx = probe.getContext('2d')
-  if (!probeCtx) throw new Error('Браузер не поддерживает Canvas 2D для экспорта PNG')
-
-  const plan = layoutUserGroupExport(data, createCanvasMeasurer(probeCtx))
-
-  // Wait for all track/album cover artwork to finish loading in parallel before drawing
-  const covers = await Promise.all(plan.items.map((item) => loadExportCover(item.coverUrl)))
-
-  const scale = computeSafeScale(plan.width, plan.height)
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.round(plan.width * scale)
-  canvas.height = Math.round(plan.height * scale)
-  const ctx = canvas.getContext('2d')
-  if (!ctx) throw new Error('Браузер не поддерживает Canvas 2D для экспорта PNG')
-
-  ctx.scale(scale, scale)
+/** Draws a precomputed User Group export layout onto any Canvas 2D context. */
+export function drawUserGroupLayoutToContext(
+  ctx: CanvasRenderingContext2D,
+  plan: UserGroupExportLayout,
+  covers: readonly (HTMLImageElement | null)[],
+): void {
   const radius = 16
   const { palette } = plan
 
@@ -946,6 +1053,7 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
   // 1) Author nickname (flush left, no avatar) + optional delegated attribution pill
   setCanvasFont(ctx, plan.nicknameFont, 0)
   ctx.fillStyle = palette.onSurface
+  ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   for (let i = 0; i < plan.nicknameLines.length; i++) {
     ctx.fillText(
@@ -967,6 +1075,7 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
     drawSparkleIcon(ctx, b.x + 10.5, b.y + b.height / 2, 3.8, palette.onTertiaryContainer)
     setCanvasFont(ctx, `600 10.5px ${FONT_BODY}`, 0)
     ctx.fillStyle = palette.onTertiaryContainer
+    ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     ctx.fillText(b.text, b.x + 18, b.y + b.height * 0.52)
   }
@@ -974,7 +1083,7 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
   // 2) Compact saved-order track & album rows (no action buttons or external-link icons; static like count only if > 1)
   for (let idx = 0; idx < plan.items.length; idx++) {
     const item = plan.items[idx]
-    const coverImg = covers[idx]
+    const coverImg = covers[idx] ?? null
     const itemRadius = 10
 
     if (item.isAlbum) {
@@ -1019,6 +1128,7 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
 
     setCanvasFont(ctx, plan.itemsFontTitle, 0)
     ctx.fillStyle = palette.onSurface
+    ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     for (let i = 0; i < item.titleLines.length; i++) {
       ctx.fillText(
@@ -1036,12 +1146,14 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
       ctx.fill()
       setCanvasFont(ctx, `700 9px ${FONT_BODY}`, 0.4)
       ctx.fillStyle = item.isAlbum ? palette.onPrimary : palette.onTertiaryContainer
+      ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
       ctx.fillText(item.badgeText, item.textX + 5, badgeY + item.badgeHeight * 0.54)
     }
 
     setCanvasFont(ctx, plan.itemsFontMeta, 0)
     ctx.fillStyle = palette.onSurfaceVariant
+    ctx.textAlign = 'left'
     ctx.textBaseline = 'middle'
     for (let i = 0; i < item.metaLines.length; i++) {
       const lineX = i === 0 ? item.metaFirstLineX : item.textX
@@ -1052,13 +1164,16 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
       )
     }
 
-    // Static like count (only when like_count > 1; zero interactive button chrome)
+    // Static like count (only when like_count > 1; zero interactive button chrome, guaranteed legible contrast)
     if (item.likeBadge) {
-      drawHeartIcon(ctx, item.likeBadge.x + 4.5, item.likeBadge.y, 4.3, palette.primary)
+      ctx.save()
+      drawHeartIcon(ctx, item.likeBadge.x + 5, item.likeBadge.y, 4.6, palette.primary)
       setCanvasFont(ctx, plan.itemsFontLike, 0)
-      ctx.fillStyle = palette.onSurfaceVariant
+      ctx.fillStyle = item.isAlbum ? palette.onSecondaryContainer : palette.onSurface
+      ctx.textAlign = 'left'
       ctx.textBaseline = 'middle'
-      ctx.fillText(item.likeBadge.text, item.likeBadge.x + 12.5, item.likeBadge.y + 0.5)
+      ctx.fillText(item.likeBadge.text, item.likeBadge.x + 14, item.likeBadge.y + 0.5)
+      ctx.restore()
     }
   }
 
@@ -1073,6 +1188,7 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
   ctx.stroke()
 
   setCanvasFont(ctx, plan.footerFont, 0)
+  ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   const footerTextHeight = plan.footerLeftLines.length * plan.footerLineHeight
   const footerStartY = plan.footerY + (plan.footerHeight - footerTextHeight) / 2
@@ -1092,6 +1208,30 @@ export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise
 
   drawCardOuterBorder(ctx, plan.width, plan.height, radius, palette)
   ctx.restore()
+}
+
+/** Renders the standalone User Daily Track/Album Collection PNG blob. */
+export async function renderUserGroupPngBlob(data: UserGroupExportData): Promise<Blob> {
+  await ensureExportFontsLoaded()
+
+  const probe = document.createElement('canvas')
+  const probeCtx = probe.getContext('2d')
+  if (!probeCtx) throw new Error('Браузер не поддерживает Canvas 2D для экспорта PNG')
+
+  const plan = layoutUserGroupExport(data, createCanvasMeasurer(probeCtx))
+
+  // Wait for all track/album cover artwork to finish loading in parallel before drawing
+  const covers = await Promise.all(plan.items.map((item) => loadExportCover(item.coverUrl)))
+
+  const scale = computeSafeScale(plan.width, plan.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(plan.width * scale)
+  canvas.height = Math.round(plan.height * scale)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Браузер не поддерживает Canvas 2D для экспорта PNG')
+
+  ctx.scale(scale, scale)
+  drawUserGroupLayoutToContext(ctx, plan, covers)
 
   return await canvasToPngBlob(canvas)
 }

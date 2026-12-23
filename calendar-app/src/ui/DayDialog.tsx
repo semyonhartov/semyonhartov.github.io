@@ -273,7 +273,6 @@ export function DayDialog({
                   embedded
                   onPublished={({ id, kind }) => {
                     if (id) setFreshIds((prev) => new Set(prev).add(id))
-                    setAdderOpen(false)
                     notify(kind === 'album' ? 'Альбом опубликован' : 'Трек опубликован')
                     void reloadTracks()
                   }}

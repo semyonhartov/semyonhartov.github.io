@@ -92,6 +92,7 @@ export default function App() {
 
       const normalized = rows.map((d): CalendarDay => ({
         day_date: d.day_date,
+        is_open: typeof d.is_open === 'boolean' ? d.is_open : d.day_date <= today,
         theme_title: d.theme_title,
         theme_description: d.theme_description,
         special_icon: d.special_icon,
@@ -107,7 +108,7 @@ export default function App() {
     } catch (e) {
       if (reqId === monthReqRef.current) setLoadError(errorMessage(e))
     }
-  }, [month, userId])
+  }, [month, today, userId])
 
   useEffect(() => {
     if (!supabase) { setAuthLoading(false); return }
@@ -210,6 +211,7 @@ export default function App() {
       ...prev,
       [d.day_date]: {
         day_date: d.day_date,
+        is_open: typeof d.is_open === 'boolean' ? d.is_open : (prev[d.day_date]?.is_open ?? d.day_date <= today),
         theme_title: d.theme_title,
         theme_description: d.theme_description,
         special_icon: d.special_icon,
@@ -217,7 +219,7 @@ export default function App() {
         user_cover_url: d.user_cover_url !== undefined ? d.user_cover_url : (prev[d.day_date]?.user_cover_url ?? null),
       },
     }))
-  }, [])
+  }, [today])
 
   const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   const canPrev = key(month) > startDate.slice(0, 7)

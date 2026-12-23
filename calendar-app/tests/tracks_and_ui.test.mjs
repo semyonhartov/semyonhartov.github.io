@@ -15,13 +15,17 @@ await build({
         buildUserCoversByDay,
         highResCoverUrl,
         formatTrackCount,
+        formatShowAllPublications,
         formatReleaseDate,
         moveArrayItem,
         applyGroupOrder,
         safeFilenameSlug,
       } from './src/lib/tracks.ts'
       export {
+        areSameDestinationUrl,
         checkMusicUrl,
+        deduplicateAdditionalLinks,
+        normalizeDestinationUrl,
         parseClientAdditionalLink,
         filterUnifiedResults,
         summarizeProviderStatuses,
@@ -31,10 +35,14 @@ await build({
       } from './src/lib/providers.ts'
       export {
         EXPORT_CARD_WIDTH,
+        MIN_DAY_CARD_EXPORT_WIDTH,
+        MIN_USER_GROUP_EXPORT_WIDTH,
         approximateTextMeasurer,
+        normalizeExportLikeCount,
         wrapTextLines,
         layoutDayCardExport,
         layoutUserGroupExport,
+        drawUserGroupLayoutToContext,
       } from './src/lib/sharePng.ts'
       export { dayTonalSpotStyle, generateTonalSpotPalette } from './src/lib/color.ts'
       export { default as App } from './src/ui/App.tsx'
@@ -65,11 +73,15 @@ const {
   buildUserCoversByDay,
   highResCoverUrl,
   formatTrackCount,
+  formatShowAllPublications,
   formatReleaseDate,
   moveArrayItem,
   applyGroupOrder,
   safeFilenameSlug,
+  areSameDestinationUrl,
   checkMusicUrl,
+  deduplicateAdditionalLinks,
+  normalizeDestinationUrl,
   parseClientAdditionalLink,
   filterUnifiedResults,
   summarizeProviderStatuses,
@@ -77,10 +89,14 @@ const {
   switchPrimaryLink,
   formatDuration,
   EXPORT_CARD_WIDTH,
+  MIN_DAY_CARD_EXPORT_WIDTH,
+  MIN_USER_GROUP_EXPORT_WIDTH,
   approximateTextMeasurer,
+  normalizeExportLikeCount,
   wrapTextLines,
   layoutDayCardExport,
   layoutUserGroupExport,
+  drawUserGroupLayoutToContext,
   dayTonalSpotStyle,
   generateTonalSpotPalette,
   DayShareCard,
@@ -520,7 +536,7 @@ test('Multi-platform client helpers: URL checks, client-side filters, provider s
   assert.equal(swapped.primary.provider, 'apple_music')
   assert.deepEqual(swapped.additional.map((l) => l.provider), ['yandex_music', 'youtube'])
 
-  // TrackFeed displays clickable additional platform links with data-export-ignore="true"
+  // TrackFeed renders a non-clickable primary attribution label + clickable distinct additional platform links (NO duplicate primary <a>)
   const feedHtml = renderToStaticMarkup(createElement(TrackFeed, {
     date: '2026-12-16',
     tracks: [entry],
@@ -534,8 +550,11 @@ test('Multi-platform client helpers: URL checks, client-side filters, provider s
     onOpenCover() {},
   }))
   assert.match(feedHtml, /class="entry-links-row" data-export-ignore="true"/)
+  assert.match(feedHtml, /<span class="platform-origin-label is-yandex"[^>]*>Яндекс<\/span>/, 'primary provider shown as non-clickable attribution label')
+  assert.equal((feedHtml.match(/href="https:\/\/music\.yandex\.ru\/track\/1"/g) ?? []).length, 1, 'primary URL appears ONLY on the main clickable title')
   assert.match(feedHtml, /href="https:\/\/music\.apple\.com\/us\/song\/2"/)
   assert.match(feedHtml, /href="https:\/\/www\.youtube\.com\/watch\?v=HR5zpFs7fQg"/)
+  assert.doesNotMatch(feedHtml, /group-tracks-shell/, 'user with one publication has no collapse wrapper')
 
   // TrackAdder in edit mode exposes LinksManager for existing multi-platform entry
   const editAdderHtml = renderToStaticMarkup(createElement(TrackAdder, {
@@ -552,4 +571,210 @@ test('Multi-platform client helpers: URL checks, client-side filters, provider s
   assert.match(editAdderHtml, /Ссылки на платформы \(3\)/)
   assert.match(editAdderHtml, /Apple Music/)
   assert.match(editAdderHtml, /YouTube/)
+})
+
+test('Section 18 regressions: PNG like counts & dynamic width, normalized URL deduplication, persistent add dropdown, web-only collapsible groups, and unchanged web card widths', () => {
+  // 18.2: Like count normalization & Canvas 2D draw verification (0 & 1 omitted, >1 rendered)
+  assert.equal(normalizeExportLikeCount(0), null)
+  assert.equal(normalizeExportLikeCount(1), null)
+  assert.equal(normalizeExportLikeCount('0'), null)
+  assert.equal(normalizeExportLikeCount('1'), null)
+  assert.equal(normalizeExportLikeCount(2), 2)
+  assert.equal(normalizeExportLikeCount(3), 3)
+  assert.equal(normalizeExportLikeCount(10), 10)
+  assert.equal(normalizeExportLikeCount(100), 100)
+  assert.equal(normalizeExportLikeCount('7'), 7)
+
+  const likeEntries = [0, 1, 2, 3, 10, 100, '7'].map((likes, idx) => ({
+    id: `l-${idx}`,
+    kind: 'track',
+    sort_order: idx + 1,
+    user_id: 'u1',
+    nickname: 'Alex',
+    title: `Песня ${idx + 1}`,
+    artist: 'Артист',
+    external_url: `https://music.yandex.ru/track/${idx + 1}`,
+    cover_url: null,
+    source: 'yandex_music',
+    like_count: likes,
+    liked: idx > 0,
+  }))
+  const [likeGroup] = groupTracksByAuthor(likeEntries)
+  const likePlan = layoutUserGroupExport({
+    date: '2026-12-16',
+    dayTitle: 'Лайки',
+    group: likeGroup,
+    accentColor: '#c4506f',
+    mode: 'dark',
+  })
+  assert.deepEqual(
+    likePlan.items.map((it) => it.likeCount),
+    [null, null, 2, 3, 10, 100, 7],
+    '0 and 1 omitted; 2, 3, 10, 100 and string 7 preserved',
+  )
+
+  const drawnTexts = []
+  const noop = () => {}
+  const mockGrad = { addColorStop: noop }
+  const mockCtx = {
+    save: noop, restore: noop, beginPath: noop, closePath: noop, rect: noop, roundRect: noop,
+    clip: noop, fill: noop, stroke: noop, fillRect: noop, moveTo: noop, lineTo: noop,
+    bezierCurveTo: noop, quadraticCurveTo: noop, arc: noop, drawImage: noop,
+    createLinearGradient: () => mockGrad,
+    createRadialGradient: () => mockGrad,
+    fillText(text) { drawnTexts.push(String(text)) },
+    measureText: (s) => ({ width: s.length * 7 }),
+  }
+  drawUserGroupLayoutToContext(mockCtx, likePlan, likePlan.items.map(() => null))
+  for (const expected of ['2', '3', '10', '100', '7']) {
+    assert.ok(drawnTexts.includes(expected), `Canvas 2D fillText drew static like count "${expected}"`)
+  }
+  assert.ok(!drawnTexts.includes('0'), 'Canvas 2D never draws 0 likes')
+  assert.ok(!drawnTexts.includes('1'), 'Canvas 2D never draws 1 like')
+
+  // 18.3: Normalized URL deduplication removes identical destinations while preserving distinct URLs on the same provider
+  assert.equal(
+    normalizeDestinationUrl({ provider: 'yandex_music', url: 'https://music.yandex.ru/album/4980338/track/36000334?utm_source=web' }).canonicalKey,
+    normalizeDestinationUrl({ provider: 'yandex_music', url: 'https://music.yandex.com/track/36000334/' }).canonicalKey,
+  )
+  assert.equal(
+    areSameDestinationUrl(
+      { provider: 'youtube', url: 'https://youtu.be/HR5zpFs7fQg?si=abc' },
+      { provider: 'youtube', url: 'https://www.youtube.com/watch?v=HR5zpFs7fQg&t=12' },
+    ),
+    true,
+  )
+  assert.equal(
+    areSameDestinationUrl(
+      { provider: 'youtube', url: 'https://www.youtube.com/watch?v=HR5zpFs7fQg' },
+      { provider: 'youtube', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' },
+    ),
+    false,
+    'distinct YouTube videos on the same provider are NEVER treated as identical',
+  )
+
+  const multiUrlEntry = {
+    id: 'multi-1',
+    kind: 'track',
+    user_id: 'u1',
+    nickname: 'Alex',
+    title: 'Судно',
+    artist: 'Молчат Дома',
+    source: 'yandex_music',
+    external_url: 'https://music.yandex.ru/album/4980338/track/36000334',
+    primary_external_id: '36000334',
+    link_type: 'track',
+    cover_url: null,
+    like_count: 2,
+    liked: false,
+    additional_links: [
+      // Identical normalized destination to primary -> excluded
+      { provider: 'yandex_music', external_id: '36000334', url: 'https://music.yandex.ru/track/36000334/?from=share', link_type: 'track', verification_status: 'verified' },
+      // Duplicate pair of the same YouTube video -> deduplicated to one
+      { provider: 'youtube', external_id: 'HR5zpFs7fQg', url: 'https://www.youtube.com/watch?v=HR5zpFs7fQg', link_type: 'video', verification_status: 'verified' },
+      { provider: 'youtube', external_id: 'HR5zpFs7fQg', url: 'https://youtu.be/HR5zpFs7fQg?si=xyz', link_type: 'video', verification_status: 'matched' },
+      // Second genuinely DIFFERENT YouTube video (e.g. live version) -> PRESERVED!
+      { provider: 'youtube', external_id: 'dQw4w9WgXcQ', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', link_type: 'video', verification_status: 'unverified' },
+      // Distinct Apple Music destination -> PRESERVED!
+      { provider: 'apple_music', external_id: '1440857999', url: 'https://music.apple.com/us/song/1440857999', link_type: 'track', verification_status: 'matched' },
+    ],
+  }
+  const deduped = collectEntryLinks(multiUrlEntry)
+  assert.deepEqual(
+    deduped.additional.map((l) => l.url),
+    [
+      'https://www.youtube.com/watch?v=HR5zpFs7fQg',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://music.apple.com/us/song/1440857999',
+    ],
+    'removes identical URLs while preserving distinct destinations even on the same provider',
+  )
+  assert.equal(deduplicateAdditionalLinks(deduped.primary, multiUrlEntry.additional_links).length, 3)
+
+  // 18.4: DayDialog keeps Add Track / Album collapsible open after publishing tracks & albums
+  const dayDialogSrc = readFileSync(new URL('../src/ui/DayDialog.tsx', import.meta.url), 'utf8')
+  const publishBlock = dayDialogSrc.match(/onPublished=\{\(\{ id, kind \}\) => \{[\s\S]*?\}\}/)?.[0] ?? ''
+  assert.ok(publishBlock.includes('reloadTracks()'))
+  assert.ok(!publishBlock.includes('setAdderOpen(false)'), 'DayDialog keeps Add Track/Album dropdown open after publish')
+
+  // 18.5: Web-only collapsible user publication lists (1 item = full, 2+ items = partial preview; PNG always exports full list)
+  assert.equal(formatShowAllPublications(2), 'Показать все 2 публикации')
+  assert.equal(formatShowAllPublications(8), 'Показать все 8 публикаций')
+  assert.equal(formatShowAllPublications(21), 'Показать все публикации (21)')
+
+  const twoHtml = renderToStaticMarkup(createElement(TrackFeed, {
+    date: '2026-12-16',
+    tracks: likeEntries.slice(0, 2),
+    userId: 'u1',
+    isAdmin: false,
+    editingId: null,
+    removingId: null,
+    onLike() {},
+    onToggleEdit() {},
+    onRemove() {},
+    onOpenCover() {},
+  }))
+  assert.match(twoHtml, /class="group-tracks-shell is-collapsed" data-collapsed="true"/)
+  assert.match(twoHtml, /class="group-fade-overlay" data-export-ignore="true"/)
+  assert.match(twoHtml, />Показать все 2 публикации</)
+  // Full export layout still includes all 7 entries regardless of collapsed web state
+  assert.equal(likePlan.items.length, 7)
+
+  // 18.6: Dynamic PNG export width (compact for short content, wraps cleanly at max for long content; web card widths untouched!)
+  const [shortGroup] = groupTracksByAuthor([{
+    id: 'short-1',
+    kind: 'track',
+    sort_order: 1,
+    user_id: 'u1',
+    nickname: 'Alex',
+    title: 'Судно',
+    artist: 'Молчат Дома',
+    external_url: 'https://music.yandex.ru/track/1',
+    cover_url: null,
+    source: 'yandex_music',
+    like_count: 0,
+    liked: false,
+  }])
+  const shortGroupPlan = layoutUserGroupExport({
+    date: '2026-12-16',
+    dayTitle: 'Зима',
+    group: shortGroup,
+    accentColor: '#4f98bf',
+    mode: 'light',
+  })
+  assert.ok(
+    shortGroupPlan.width >= MIN_USER_GROUP_EXPORT_WIDTH && shortGroupPlan.width < EXPORT_CARD_WIDTH - 120,
+    `short publication list exports with compact dynamic width (${shortGroupPlan.width}px < ${EXPORT_CARD_WIDTH}px)`,
+  )
+
+  const shortDayPlan = layoutDayCardExport({
+    date: '2026-12-16',
+    title: 'Зима',
+    description: 'Тёплые песни',
+    icon: null,
+    accentColor: '#4f98bf',
+    mode: 'light',
+  })
+  assert.ok(
+    shortDayPlan.width >= MIN_DAY_CARD_EXPORT_WIDTH && shortDayPlan.width < EXPORT_CARD_WIDTH - 100,
+    `short day card exports with compact dynamic width (${shortDayPlan.width}px < ${EXPORT_CARD_WIDTH}px)`,
+  )
+
+  // Long title & long description reach EXPORT_CARD_WIDTH max and wrap naturally without overflow
+  const longDayPlan = layoutDayCardExport({
+    date: '2026-12-16',
+    title: 'Очень длинный заголовок дня для зимнего музыкального календаря друзей',
+    description: 'Длинное описание темы дня, которое должно естественно переноситься на несколько строк без обрезки и переполнения',
+    icon: '❄️',
+    accentColor: '#c4506f',
+    mode: 'dark',
+  })
+  assert.equal(longDayPlan.width, EXPORT_CARD_WIDTH)
+  assert.ok(longDayPlan.titleLines.length >= 2)
+  assert.ok(longDayPlan.descriptionLines.length >= 2)
+
+  // Web CSS widths remain unchanged (export-only isolation!)
+  const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8')
+  assert.match(css, /\.tracks\s*\{\s*list-style:\s*none;\s*margin:\s*0;\s*padding:\s*0;\s*display:\s*grid;/, 'web .tracks grid layout preserved')
+  assert.match(css, /\.track\s*\{[\s\S]*width:\s*100%;/, 'web .track card width preserved unchanged')
 })

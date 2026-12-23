@@ -1,10 +1,20 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
 import { errorMessage } from '../lib/api'
 import { isHex, seasonAccent } from '../lib/color'
 import { collectEntryLinks, getProviderMeta } from '../lib/providers'
 import { downloadUserGroupPng } from '../lib/sharePng'
 import {
   formatReleaseDate,
+  formatShowAllPublications,
   formatTrackCount,
   groupTracksByAuthor,
   isDelegatedTrack,
@@ -17,6 +27,7 @@ import {
   IconArrowDown,
   IconArrowUp,
   IconCheck,
+  IconChevronDown,
   IconClose,
   IconDisc,
   IconDownload,
@@ -33,6 +44,199 @@ import {
   IconZoom,
 } from './Icons'
 import { ScrollArea } from './ScrollArea'
+
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/**
+ * Web-only partial-collapse wrapper for individual users' publication lists with 2+ items.
+ * - Shows the 1st publication completely + a partial preview (~half) of the 2nd publication
+ *   behind a subtle translucent fade and clickable divider.
+ * - Smoothly animates height on expand/collapse.
+ * - Completely isolated from PNG exports (exports always read the full `TrackGroup` data directly).
+ */
+function CollapsibleGroupList({
+  totalCount,
+  expanded,
+  forceExpanded,
+  onToggle,
+  listRef,
+  children,
+}: {
+  totalCount: number
+  expanded: boolean
+  forceExpanded: boolean
+  onToggle: () => void
+  listRef: (node: HTMLUListElement | null) => void
+  children: ReactNode
+}) {
+  const ulRef = useRef<HTMLUListElement | null>(null)
+  const shellRef = useRef<HTMLDivElement | null>(null)
+  const [previewHeight, setPreviewHeight] = useState<number | null>(null)
+  const [animMaxHeight, setAnimMaxHeight] = useState<string | null>(null)
+  const prevOpenRef = useRef<boolean | null>(null)
+
+  const collapsible = totalCount >= 2
+  const isOpen = !collapsible || expanded || forceExpanded
+
+  const attachListRef = (node: HTMLUListElement | null) => {
+    ulRef.current = node
+    listRef(node)
+  }
+
+  const measurePreview = () => {
+    const ul = ulRef.current
+    const shell = shellRef.current
+    if (!ul || !shell || totalCount < 2) {
+      setPreviewHeight(null)
+      return null
+    }
+    const rows = ul.querySelectorAll<HTMLLIElement>(':scope > li[data-entry-id]')
+    if (rows.length < 2) {
+      setPreviewHeight(null)
+      return null
+    }
+    const second = rows[1]
+    const shellRect = shell.getBoundingClientRect()
+    const secondRect = second.getBoundingClientRect()
+    const computed = secondRect.height > 0
+      ? Math.max(96, Math.round((secondRect.top - shellRect.top) + secondRect.height * 0.56))
+      : Math.max(96, Math.round(second.offsetTop + second.offsetHeight * 0.56))
+    setPreviewHeight((prev) => (prev === computed ? prev : computed))
+    return computed
+  }
+
+  useIsomorphicLayoutEffect(() => {
+    const ul = ulRef.current
+    if (!ul || !collapsible) {
+      setPreviewHeight(null)
+      setAnimMaxHeight(null)
+      return
+    }
+    measurePreview()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(() => {
+      measurePreview()
+    })
+    ro.observe(ul)
+    return () => ro.disconnect()
+  }, [collapsible, totalCount])
+
+  useIsomorphicLayoutEffect(() => {
+    if (!collapsible) {
+      prevOpenRef.current = true
+      setAnimMaxHeight(null)
+      return
+    }
+    const wasOpen = prevOpenRef.current
+    prevOpenRef.current = isOpen
+    if (wasOpen === null || wasOpen === isOpen) return
+
+    const ul = ulRef.current
+    const shell = shellRef.current
+    if (!ul || !shell || prefersReducedMotion()) {
+      setAnimMaxHeight(null)
+      return
+    }
+
+    const collapsedPx = measurePreview() ?? previewHeight ?? 116
+    const fullPx = Math.max(collapsedPx, Math.ceil(ul.scrollHeight))
+
+    let raf = 0
+    if (isOpen) {
+      setAnimMaxHeight(`${collapsedPx}px`)
+      void shell.offsetHeight
+      raf = window.requestAnimationFrame(() => {
+        setAnimMaxHeight(`${fullPx}px`)
+      })
+    } else {
+      setAnimMaxHeight(`${fullPx}px`)
+      void shell.offsetHeight
+      raf = window.requestAnimationFrame(() => {
+        setAnimMaxHeight(`${collapsedPx}px`)
+      })
+    }
+
+    const timer = window.setTimeout(() => {
+      setAnimMaxHeight(null)
+    }, 290)
+
+    return () => {
+      if (raf) window.cancelAnimationFrame(raf)
+      window.clearTimeout(timer)
+    }
+  }, [collapsible, isOpen])
+
+  if (!collapsible) {
+    return (
+      <ul ref={attachListRef} className="tracks">
+        {children}
+      </ul>
+    )
+  }
+
+  const shellStyle: CSSProperties | undefined =
+    animMaxHeight !== null
+      ? { maxHeight: animMaxHeight }
+      : !isOpen
+        ? { maxHeight: previewHeight ? `${previewHeight}px` : 'var(--group-collapsed-max, 118px)' }
+        : undefined
+
+  return (
+    <div className={`group-tracks-wrap ${isOpen ? 'is-expanded' : 'is-collapsed'}`}>
+      <div
+        ref={shellRef}
+        className={[
+          'group-tracks-shell',
+          isOpen ? 'is-expanded' : 'is-collapsed',
+          animMaxHeight !== null && 'is-animating',
+        ].filter(Boolean).join(' ')}
+        data-collapsed={isOpen ? 'false' : 'true'}
+        style={shellStyle}
+        onTransitionEnd={(e) => {
+          if (e.target === e.currentTarget && e.propertyName === 'max-height') {
+            setAnimMaxHeight(null)
+          }
+        }}
+      >
+        <ul ref={attachListRef} className="tracks">
+          {children}
+        </ul>
+
+        {!isOpen && (
+          <div className="group-fade-overlay" data-export-ignore="true">
+            <button
+              type="button"
+              className="group-expand-bar"
+              onClick={onToggle}
+              aria-expanded={false}
+            >
+              <span>{formatShowAllPublications(totalCount)}</span>
+              <IconChevronDown size={14} className="group-toggle-chevron" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {isOpen && !forceExpanded && (
+        <button
+          type="button"
+          className="group-collapse-bar"
+          data-export-ignore="true"
+          onClick={onToggle}
+          aria-expanded={true}
+        >
+          <span>Свернуть</span>
+          <IconChevronDown size={14} className="group-toggle-chevron is-up" />
+        </button>
+      )}
+    </div>
+  )
+}
 
 interface Props {
   date: string
@@ -74,6 +278,7 @@ export function TrackFeed({
   renderEditor,
 }: Props) {
   const [expandedAlbums, setExpandedAlbums] = useState<Record<string, boolean>>({})
+  const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({})
   const [exportingGroup, setExportingGroup] = useState<string | null>(null)
 
   // Reorder state (scoped to a single author group at a time)
@@ -222,6 +427,10 @@ export function TrackFeed({
         const orderedEntries = isReordering
           ? draftOrder.map((id) => entryById.get(id)).filter((x): x is Track => Boolean(x))
           : group.entries
+        const hasEditingEntry = Boolean(editingId && group.entries.some((e) => e.id === editingId))
+        const hasExpandedSecondaryAlbum = group.entries.slice(1).some((e) => Boolean(expandedAlbums[e.id]))
+        const isGroupExpanded = Boolean(expandedGroups[group.key])
+        const forceGroupExpanded = isReordering || hasEditingEntry || hasExpandedSecondaryAlbum
 
         return (
           <section
@@ -304,9 +513,12 @@ export function TrackFeed({
               </div>
             </header>
 
-            <ul
-              ref={(node) => { listRefs.current[group.key] = node }}
-              className="tracks"
+            <CollapsibleGroupList
+              totalCount={orderedEntries.length}
+              expanded={isGroupExpanded}
+              forceExpanded={forceGroupExpanded}
+              onToggle={() => setExpandedGroups((prev) => ({ ...prev, [group.key]: !prev[group.key] }))}
+              listRef={(node) => { listRefs.current[group.key] = node }}
             >
               {orderedEntries.map((t, index) => {
                 const isAlbum = t.kind === 'album'
@@ -435,15 +647,12 @@ export function TrackFeed({
                       <small className="entry-meta">{metaParts.join(' · ')}</small>
                       {!isReordering && (hasAdditionalLinks || entryLinks.primary.provider !== 'yandex_music') && (
                         <div className="entry-links-row" data-export-ignore="true" aria-label="Ссылки на музыкальные платформы">
-                          <a
-                            className={`platform-link-pill is-primary ${primaryProviderMeta.badgeClass}`}
-                            href={entryLinks.primary.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            title={`Основная ссылка: ${primaryProviderMeta.label}`}
+                          <span
+                            className={`platform-origin-label ${primaryProviderMeta.badgeClass}`}
+                            title={`Основная ссылка в названии: ${primaryProviderMeta.label}`}
                           >
-                            <span>{primaryProviderMeta.shortLabel}</span>
-                          </a>
+                            {primaryProviderMeta.shortLabel}
+                          </span>
                           {entryLinks.additional.map((link) => {
                             const pm = getProviderMeta(link.provider)
                             const isSearch = link.link_type === 'search' || link.verification_status === 'search_shortcut'
@@ -588,7 +797,7 @@ export function TrackFeed({
                   </li>
                 )
               })}
-            </ul>
+            </CollapsibleGroupList>
           </section>
         )
       })}

@@ -187,6 +187,17 @@ export function formatTrackCount(count: number | null | undefined): string | nul
   return `${count} ${word}`
 }
 
+/** Formats the expand action label for a partially collapsed user publication group (with exact Russian pluralization). */
+export function formatShowAllPublications(count: number): string {
+  const n = Math.max(0, Math.floor(count))
+  const mod100 = n % 100
+  const mod10 = n % 10
+  if (mod100 >= 11 && mod100 <= 14) return `Показать все ${n} публикаций`
+  if (mod10 === 1) return `Показать все публикации (${n})`
+  if (mod10 >= 2 && mod10 <= 4) return `Показать все ${n} публикации`
+  return `Показать все ${n} публикаций`
+}
+
 export function formatReleaseDate(raw: string | null | undefined): string | null {
   if (!raw) return null
   const trimmed = raw.trim()

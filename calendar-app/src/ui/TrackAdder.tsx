@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { ApiError, errorMessage, invokeFn, rpc } from '../lib/api'
 import {
+  areSameDestinationUrl,
   checkMusicUrl,
   collectEntryLinks,
+  deduplicateAdditionalLinks,
   filterUnifiedResults,
   formatDuration,
   getProviderMeta,
@@ -173,8 +175,7 @@ function LinksManager({
       setExtraError(parsed.error)
       return
     }
-    const norm = parsed.url.toLowerCase()
-    if (allLinks.some((l) => l.url.toLowerCase() === norm)) {
+    if (allLinks.some((l) => areSameDestinationUrl(l, parsed))) {
       setExtraError('Эта ссылка уже добавлена')
       return
     }
@@ -182,7 +183,7 @@ function LinksManager({
       setExtraError('Можно добавить не более 10 дополнительных ссылок')
       return
     }
-    onChange(primary, [...additional, parsed])
+    onChange(primary, deduplicateAdditionalLinks(primary, [...additional, parsed]))
     setExtraUrl('')
     setAdding(false)
   }
@@ -457,7 +458,11 @@ export function TrackAdder({
     })
   }
 
-  async function resolveDirectUrl(rawUrl: string, carryLinks: ExternalMusicLink[] = [], extraIds?: { mbReleaseId?: string | null; mbRecordingId?: string | null; isrc?: string | null }) {
+  async function resolveDirectUrl(
+    rawUrl: string,
+    carryLinks: ExternalMusicLink[] = [],
+    extraIds?: { mbReleaseId?: string | null; mbRecordingId?: string | null; isrc?: string | null; keepResults?: boolean },
+  ) {
     const normalized = normalizeInputUrl(rawUrl)
     const bad = checkMusicUrl(normalized)
     if (bad) {
@@ -476,7 +481,7 @@ export function TrackAdder({
         link_type: 'album',
         verification_status: 'verified',
       }
-      const additional = carryLinks.filter((l) => l.url.toLowerCase() !== primaryLink.url.toLowerCase())
+      const additional = deduplicateAdditionalLinks(primaryLink, carryLinks)
       setDraft({
         kind: 'album',
         title: a.title,
@@ -493,7 +498,7 @@ export function TrackAdder({
         albumMeta: a,
       })
       setShowAlbumTracks(false)
-      setResults([])
+      if (!extraIds?.keepResults) setResults([])
       return
     }
 
@@ -506,7 +511,7 @@ export function TrackAdder({
       verification_status: 'verified',
       video_classification: t.video_classification ?? null,
     }
-    const additional = carryLinks.filter((l) => l.url.toLowerCase() !== primaryLink.url.toLowerCase())
+    const additional = deduplicateAdditionalLinks(primaryLink, carryLinks)
     setDraft({
       kind: 'track',
       title: t.title,
@@ -522,7 +527,7 @@ export function TrackAdder({
       additionalLinks: additional,
       albumMeta: null,
     })
-    setResults([])
+    if (!extraIds?.keepResults) setResults([])
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -542,8 +547,11 @@ export function TrackAdder({
   async function selectUnifiedResult(r: UnifiedMusicResult) {
     setError('')
     if (r.entity_type === 'album') {
-      // Load full album tracklist & verified album metadata while preserving all cross-platform links
-      await resolveDirectUrl(r.primary_url, r.additional_links, { mbReleaseId: r.musicbrainz_release_id })
+      // Load full album tracklist & verified album metadata while keeping search results available for consecutive additions
+      await resolveDirectUrl(r.primary_url, r.additional_links, {
+        mbReleaseId: r.musicbrainz_release_id,
+        keepResults: true,
+      })
       return
     }
     const primaryLink: ExternalMusicLink = r.available_links[0] ?? {
@@ -566,10 +574,9 @@ export function TrackAdder({
       mbRecordingId: r.musicbrainz_recording_id,
       mbReleaseId: r.musicbrainz_release_id,
       primaryLink,
-      additionalLinks: r.additional_links,
+      additionalLinks: deduplicateAdditionalLinks(primaryLink, r.additional_links),
       albumMeta: null,
     })
-    setResults([])
   }
 
   async function publishDraft() {
@@ -580,7 +587,7 @@ export function TrackAdder({
       return
     }
     const extraPayload = {
-      additional_links: draft.additionalLinks,
+      additional_links: deduplicateAdditionalLinks(draft.primaryLink, draft.additionalLinks),
       ...(draft.isrc ? { isrc: draft.isrc } : {}),
       ...(draft.mbRecordingId ? { musicbrainz_recording_id: draft.mbRecordingId } : {}),
       ...(draft.mbReleaseId ? { musicbrainz_release_id: draft.mbReleaseId } : {}),
@@ -603,9 +610,17 @@ export function TrackAdder({
           }),
     )
     if (res) {
-      resetAll()
-      setInput('')
-      if (delegated) setRequesterNick('')
+      if (replaceId) {
+        resetAll()
+        setInput('')
+      } else if (isUrlLike(input)) {
+        // Direct URL import: clear only the pasted URL & draft preview while keeping the dropdown open.
+        resetPreview()
+        setInput('')
+      } else {
+        // Text search: clear only the published draft preview so the user can pick another result or edit the query immediately.
+        resetPreview()
+      }
       onPublished({ id: res.id, kind: draft.kind })
     }
   }

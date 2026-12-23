@@ -176,11 +176,15 @@ export function Calendar({
               if (!day) return <div key={i} className="day empty" data-col={colIdx} aria-hidden="true" />
               const date = ymd(y, m, day)
               const info = days[date]
-              const locked = date > today && !isAdmin
-              const future = date > today
+              const isOpen = typeof info?.is_open === 'boolean' ? info.is_open : date <= today
+              const locked = !isOpen && !isAdmin
+              const future = !isOpen
               const isSelected = selectedDate === date
               const custom = !!info?.accent_color
               const icon = info?.special_icon?.trim() || null
+              // Custom day icons appear strictly on OPEN calendar days (independent of whether the day modal is open),
+              // and are hidden on CLOSED days so numerical dates remain visible until the day opens.
+              const showIcon = Boolean(isOpen && icon)
               const coverUrl = !locked && info?.user_cover_url?.trim() ? info.user_cover_url.trim() : null
               const showCover = Boolean(coverUrl && !failedCovers[coverUrl])
               const style = custom ? (cellAccentStyle(info.accent_color, mode, seasonAccent(date)) as CSSProperties) : undefined
@@ -190,7 +194,7 @@ export function Calendar({
                 isSelected && 'is-selected',
                 future && 'is-future',
                 custom && 'has-accent',
-                icon && 'has-icon',
+                showIcon && 'has-icon',
                 showCover && 'has-cover',
               ].filter(Boolean).join(' ')
               return (
@@ -218,7 +222,7 @@ export function Calendar({
                       />
                     </span>
                   )}
-                  <span className="day-mark">{icon || day}</span>
+                  <span className="day-mark">{showIcon ? icon : day}</span>
                   {locked && (
                     <span className="lock" aria-hidden="true">
                       <IconLock size={12} />

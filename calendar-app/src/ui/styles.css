@@ -1478,6 +1478,19 @@ footer {
   margin-top: 4px;
   min-width: 0;
 }
+/* Non-clickable primary platform attribution label (prevents duplicating the main title hyperlink) */
+.platform-origin-label {
+  display: inline-flex;
+  align-items: center;
+  min-height: 21px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px dashed color-mix(in srgb, var(--md-outline-variant) 85%, transparent);
+  background: color-mix(in srgb, var(--md-surface-container-high) 65%, transparent);
+  color: var(--md-on-surface-variant);
+  font: 600 10.5px/1 var(--font-body);
+  user-select: none;
+}
 .platform-link-pill {
   display: inline-flex;
   align-items: center;
@@ -1491,11 +1504,6 @@ footer {
   font: 600 10.5px/1 var(--font-body);
   text-decoration: none;
   transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
-}
-.platform-link-pill.is-primary {
-  border-color: color-mix(in srgb, var(--md-primary) 42%, var(--md-outline-variant));
-  background: color-mix(in srgb, var(--md-primary-container) 55%, var(--md-surface-container-low));
-  color: var(--md-on-primary-container);
 }
 .platform-link-pill:hover, .platform-link-pill:focus-visible {
   border-color: var(--md-primary);
@@ -1670,6 +1678,102 @@ footer {
   align-items: center;
   gap: 4px;
   flex: none;
+}
+
+/* Web-only partial collapse for multi-entry user groups (PNG exports always use full group data) */
+.group-tracks-wrap {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.group-tracks-shell {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  padding-top: 3px;
+  margin-top: -3px;
+  transition: max-height 250ms var(--ease-out);
+}
+.group-tracks-shell.is-expanded:not(.is-animating) {
+  overflow: visible;
+}
+.group-fade-overlay {
+  position: absolute;
+  inset: auto 0 0 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding-top: 26px;
+  border-radius: 0 0 var(--r-md) var(--r-md);
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--md-surface-container-low) 0%, transparent) 0%,
+    color-mix(in srgb, var(--md-surface-container-low) 68%, transparent) 46%,
+    color-mix(in srgb, var(--md-surface-container-low) 94%, transparent) 100%
+  );
+}
+.group-expand-bar {
+  width: 100%;
+  min-height: 32px;
+  padding: 5px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--md-outline-variant) 78%, transparent);
+  border-radius: 0 0 var(--r-md) var(--r-md);
+  background: color-mix(in srgb, var(--md-surface-container-low) 78%, transparent);
+  backdrop-filter: blur(4px);
+  color: var(--md-primary);
+  font: 600 12px/1.2 var(--font-body);
+  appearance: none;
+  -webkit-appearance: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+.group-expand-bar:hover,
+.group-expand-bar:focus-visible {
+  background: color-mix(in srgb, var(--md-primary-container) 56%, var(--md-surface-container-low));
+  border-top-color: var(--md-primary);
+  color: var(--md-on-primary-container);
+}
+.group-collapse-bar {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-top-color: color-mix(in srgb, var(--md-outline-variant) 64%, transparent);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  font: 600 12px/1.2 var(--font-body);
+  appearance: none;
+  -webkit-appearance: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
+}
+.group-collapse-bar:hover,
+.group-collapse-bar:focus-visible {
+  background: var(--md-surface-container);
+  border-color: var(--md-outline-variant);
+  color: var(--md-on-surface);
+}
+.group-toggle-chevron {
+  flex: none;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.group-toggle-chevron.is-up {
+  transform: rotate(180deg);
 }
 
 .tracks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
@@ -2303,6 +2407,7 @@ footer {
   /* Comfortable 34px mobile tap targets that stay compact on the same horizontal row as text */
   .action-icon-btn { width: 34px; height: 34px; }
   .chip-btn { min-height: 34px; padding: 0 9px; }
+  .group-expand-bar, .group-collapse-bar { min-height: 36px; }
   .cover { width: 42px; height: 42px; }
   .cover.is-album, .cover-btn.is-album .cover, .cover-static.is-album .cover { width: 44px; height: 44px; }
 

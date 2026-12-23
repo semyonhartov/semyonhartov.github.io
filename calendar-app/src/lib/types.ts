@@ -75,6 +75,8 @@ export interface UnifiedSearchResponse {
 
 export interface CalendarDay {
   day_date: string
+  /** True when the calendar day is open (`day_date <= today` in Europe/Moscow); false while the day is still closed. */
+  is_open?: boolean
   theme_title: string | null
   theme_description: string | null
   special_icon: string | null
