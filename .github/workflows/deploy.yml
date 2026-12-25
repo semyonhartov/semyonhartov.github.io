@@ -37,7 +37,7 @@ jobs:
         run: npm run build
 
       - name: Prepare calendar mount point
-        run: mkdir -p dist/calendar
+        run: mkdir -p dist/trackadvent
 
       - name: Build calendar
         run: npm run build
@@ -57,8 +57,14 @@ jobs:
       - name: Upload artifact
         uses: actions/configure-pages@v5
 
-      - name: Copy calendar into /calendar/
-        run: cp -a calendar-app/dist/. dist/calendar/
+      - name: Copy calendar into /trackadvent/
+        run: cp -a calendar-app/dist/. dist/trackadvent/
+
+      - name: Verify deployment output
+        run: |
+          test -f dist/CNAME && test "$(tr -d '\r\n' < dist/CNAME)" = "hartov.ru" || (echo 'Missing or invalid dist/CNAME' && exit 1)
+          test -f dist/trackadvent/index.html || (echo 'Missing dist/trackadvent/index.html' && exit 1)
+          test -f dist/calendar/index.html || (echo 'Missing legacy redirect dist/calendar/index.html' && exit 1)
 
       - name: Upload pages artifact
         uses: actions/upload-pages-artifact@v3

@@ -10,3 +10,4 @@ dist/
 !.env.example
 calendar-app/node_modules/
 calendar-app/dist/
+calendar-app/supabase/
