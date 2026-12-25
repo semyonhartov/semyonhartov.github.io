@@ -3,6 +3,7 @@
   "short_name": "Хартов",
   "description": "Личный сайт Семёна Хартова: проекты, творчество, техника и рейтинг энергетиков.",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#191c1e",
   "theme_color": "#191c1e",

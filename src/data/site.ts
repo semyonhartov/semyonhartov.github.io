@@ -11,7 +11,7 @@ export const SITE = {
   tagline: 'Личный сайт-портфолио',
   description:
     'Сайт-портфолио для моих проектов.',
-  url: 'https://semyonhartov.github.io',
+  url: 'https://hartov.ru',
   author: 'Семён Хартов',
   email: 'semyonhartov@gmail.com',
   telegram: 'https://t.me/semyonhartov',
@@ -56,7 +56,7 @@ export const NAV_ITEMS: NavItem[] = [
   },
   {
     label: 'Календарь',
-    href: '/calendar/',
+    href: '/trackadvent/',
     icon: 'calendar_month',
     description: 'Музыкальная тема и треки на каждый день',
     accent: 'tertiary',

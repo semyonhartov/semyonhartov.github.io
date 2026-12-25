@@ -7,6 +7,22 @@ import Icon from '../components/Icon.astro';
   title="404 — страница не найдена"
   description="Страница не найдена на сайте Семёна Хартова."
 >
+  <script is:inline slot="head">
+    (() => {
+      try {
+        var path = window.location.pathname || '';
+        var match = path.match(/^\/calendar(?:\/(.*))?$/i);
+        if (!match) return;
+        var rest = match[1] || '';
+        if (/^index\.html$/i.test(rest)) rest = '';
+        var targetPath = rest ? '/trackadvent/' + rest : '/trackadvent/';
+        var origin = window.location.hostname === 'semyonhartov.github.io' ? 'https://hartov.ru' : '';
+        var target = origin + targetPath + window.location.search + window.location.hash;
+        document.documentElement.style.visibility = 'hidden';
+        window.location.replace(target);
+      } catch (e) {}
+    })();
+  </script>
   <header class="page-head" style="text-align: center; padding-top: 8vh;">
     <h1 class="page-title" style="font-size: clamp(3rem, 12vw, 6rem);">404</h1>
     <p class="page-subtitle" style="margin: 0 auto 24px;">

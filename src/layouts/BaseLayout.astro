@@ -30,6 +30,7 @@ const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <slot name="head" />
 
     <title>{pageTitle}</title>
     <meta name="description" content={description} />
@@ -93,7 +94,7 @@ const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
               NAV_ITEMS.map((item) => (
                 <a
                   href={item.href}
-                  aria-current={currentPath === item.href ? 'page' : undefined}
+                  aria-current={currentPath === (item.href.replace(/\/$/, '') || '/') ? 'page' : undefined}
                 >
                   {item.label}
                 </a>
@@ -150,7 +151,7 @@ const currentPath = Astro.url.pathname.replace(/\/$/, '') || '/';
             class="mobile-nav-item"
             href={item.href}
             aria-label={item.label}
-            aria-current={currentPath === item.href ? 'page' : undefined}
+            aria-current={currentPath === (item.href.replace(/\/$/, '') || '/') ? 'page' : undefined}
           >
             <span class="mobile-nav-icon" aria-hidden="true">
               <Icon name={item.icon} size={24} />

@@ -1,6 +1,6 @@
-# TrackAdvent mounted under /calendar/
+# TrackAdvent mounted under /trackadvent/
 
-Calendar is built separately with Vite and copied into the Astro site's existing `dist/calendar/`. Astro continues to own `/`, `/projects`, and all existing routes.
+Calendar is built separately with Vite and copied into the Astro site's existing `dist/trackadvent/`. Astro continues to own `/`, `/projects`, and all existing routes. Legacy `/calendar` links redirect to `/trackadvent/`.
 
 For local calendar development from repository root:
 
@@ -13,13 +13,13 @@ npm run dev
 
 Set GitHub Actions repository variables `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` before deployment. The anon key is intended for the browser and only safe with the database RLS policies enabled. Never add a service-role key here.
 
-The live page is `https://semyonhartov.github.io/calendar/`. Supabase Auth redirect URLs must include `https://semyonhartov.github.io/calendar/` (and the local Vite URL if needed).
+The live page is `https://hartov.ru/trackadvent/`. Supabase Auth redirect URLs should include `https://hartov.ru/trackadvent/` (and the local Vite URL if needed).
 
 ## Development / checks
 
 ```sh
 npm ci
-npm run dev        # http://localhost:5173/calendar/
+npm run dev        # http://localhost:5173/trackadvent/
 npm run typecheck
 npm test           # colour contrast, calendar rendering (icon/accent), URL checks
 npm run build      # tsc + vite build -> dist/
