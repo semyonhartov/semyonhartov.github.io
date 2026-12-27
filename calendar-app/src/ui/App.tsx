@@ -4,23 +4,29 @@ import { globalAccentStyle, seasonAccent } from '../lib/color'
 import { errorMessage, rpc } from '../lib/api'
 import { fromHash, moscowToday, monthEnd, monthStart } from '../lib/date'
 import { configured, supabase } from '../lib/supabase'
+import { FOOTER_SOCIAL_LINKS } from '../lib/siteLinks'
 import { buildUserCoversByDay } from '../lib/tracks'
 import type { CalendarCoverRow, CalendarDay, Profile, ThemeMode } from '../lib/types'
 import { AdminThemes } from './AdminThemes'
 import { AuthDialog } from './AuthDialog'
 import { Calendar } from './Calendar'
 import { DayDialog } from './DayDialog'
-import { IconMoon, IconSun } from './Icons'
+import { IconMail, IconMoon, IconSun, IconTelegram, IconTikTok } from './Icons'
 import { ViewportScrollbar } from './ScrollArea'
 
 function initialMode(): ThemeMode {
-  const saved = localStorage.getItem('trackadvent-theme')
-  if (saved === 'light' || saved === 'dark') return saved
-  try {
-    const parent = window.parent.document.documentElement.dataset.theme
-    if (parent === 'light' || parent === 'dark') return parent
-  } catch { /* cross-origin parent */ }
-  return matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem('trackadvent-theme')
+      if (saved === 'light' || saved === 'dark') return saved
+    } catch { /* unavailable storage */ }
+    try {
+      const parent = window.parent.document.documentElement.dataset.theme
+      if (parent === 'light' || parent === 'dark') return parent
+    } catch { /* cross-origin parent */ }
+    return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+  }
+  return 'light'
 }
 
 export default function App() {
@@ -306,7 +312,33 @@ export default function App() {
         onOpen={openDay}
       />
 
-      <footer><span>TrackAdvent © 2026</span><span>Собери свой декабрь по одному треку за раз.</span></footer>
+      <footer className="app-footer">
+        <div className="footer-copy">
+          <span className="footer-brand">TrackAdvent © 2026</span>
+          <span className="footer-sep" aria-hidden="true">·</span>
+          <span className="footer-tagline">Собери свой декабрь по одному треку за раз.</span>
+        </div>
+        <nav className="footer-social" aria-label="Контакты и социальные сети">
+          {FOOTER_SOCIAL_LINKS.map((item) => (
+            <a
+              key={item.id}
+              className="footer-social-link"
+              href={item.href}
+              aria-label={item.ariaLabel}
+              title={item.label}
+              {...(item.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+            >
+              {item.id === 'tiktok' ? (
+                <IconTikTok size={16} />
+              ) : item.id === 'telegram' ? (
+                <IconTelegram size={16} />
+              ) : (
+                <IconMail size={16} />
+              )}
+            </a>
+          ))}
+        </nav>
+      </footer>
 
       {selected && (
         <DayDialog

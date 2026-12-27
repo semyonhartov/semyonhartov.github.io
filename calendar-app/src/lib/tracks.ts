@@ -1,5 +1,39 @@
 import { isRealDate } from './date'
-import type { CalendarCoverRow, Track } from './types'
+import type { CalendarCoverRow, EntryKind, ReleaseType, Track } from './types'
+
+const VALID_RELEASE_TYPES = new Set<ReleaseType>(['single', 'album', 'ep', 'compilation', 'unknown'])
+
+/** Resolves effective canonical release type while keeping legacy `kind`-only records backward-compatible. */
+export function resolveEntryReleaseType(entry: Pick<Track, 'kind' | 'release_type'>): ReleaseType | null {
+  if (entry.release_type && VALID_RELEASE_TYPES.has(entry.release_type)) {
+    return entry.release_type
+  }
+  return entry.kind === 'album' ? 'album' : null
+}
+
+/** True only when an entry should be treated as a multi-track / album container (never true for a verified single). */
+export function isAlbumEntry(entry: Pick<Track, 'kind' | 'release_type'>): boolean {
+  return entry.kind === 'album' && entry.release_type !== 'single'
+}
+
+/** Returns the Russian badge label for a release type (or `null` when no badge should be rendered). */
+export function releaseBadgeLabel(
+  releaseType: ReleaseType | null | undefined,
+  kind?: EntryKind,
+  forPng = false,
+): string | null {
+  const effective = releaseType && VALID_RELEASE_TYPES.has(releaseType)
+    ? releaseType
+    : kind === 'album'
+      ? 'album'
+      : null
+  if (effective === 'single') return forPng ? null : 'Сингл'
+  if (effective === 'ep') return 'EP'
+  if (effective === 'compilation') return forPng ? 'СБОРНИК' : 'Сборник'
+  if (effective === 'unknown') return kind === 'album' ? (forPng ? 'РЕЛИЗ' : 'Релиз') : null
+  if (effective === 'album') return forPng ? 'АЛЬБОМ' : 'Альбом'
+  return null
+}
 
 export interface TrackGroup {
   key: string

@@ -13,7 +13,7 @@ export function parseDayHash(hash: string): string | null {
   return match && isRealDate(match[1]) ? match[1] : null
 }
 export function fromHash(): string | null {
-  return parseDayHash(location.hash)
+  return typeof location !== 'undefined' ? parseDayHash(location.hash) : null
 }
 export const pad = (n: number) => String(n).padStart(2, '0')
 export const ymd = (y: number, m0: number, d: number) => `${y}-${pad(m0 + 1)}-${pad(d)}`

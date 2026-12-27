@@ -17,7 +17,7 @@ import {
   type EntityFilter,
   type SourceFilter,
 } from '../lib/providers'
-import { formatReleaseDate, formatTrackCount } from '../lib/tracks'
+import { formatReleaseDate, formatTrackCount, releaseBadgeLabel } from '../lib/tracks'
 import type {
   AlbumMeta,
   EntryKind,
@@ -25,6 +25,7 @@ import type {
   MusicProviderId,
   Profile,
   ProviderSearchStatus,
+  ReleaseType,
   ResolvedLink,
   Track,
   TrackMeta,
@@ -54,6 +55,9 @@ interface Props {
 
 interface DraftSelection {
   kind: EntryKind
+  releaseType: ReleaseType | null
+  /** Original input URL when resolved from an external release URL (e.g. `/album/{single_id}`); cleared if user switches primary platform. */
+  resolveUrl: string | null
   title: string
   artist: string | null
   albumTitle: string | null
@@ -98,11 +102,12 @@ function ProviderBadge({ provider, primary = false }: { provider: MusicProviderI
 
 function UnifiedResultRow({ r, onSelect }: { r: UnifiedMusicResult; onSelect: () => void }) {
   const dur = formatDuration(r.duration_ms)
-  const isAlbum = r.entity_type === 'album'
+  const isAlbum = r.entity_type === 'album' && r.release_type !== 'single'
   const isVideo = r.link_type === 'video'
+  const badgeLabel = releaseBadgeLabel(r.release_type, r.entity_type)
   const metaParts = [
     r.artist_name || 'Исполнитель не указан',
-    !isAlbum ? r.album_title : formatReleaseDate(r.release_date),
+    !isAlbum ? (r.release_type === 'single' ? formatReleaseDate(r.release_date) : r.album_title) : formatReleaseDate(r.release_date),
     isAlbum ? formatTrackCount(r.track_count) : dur,
   ].filter(Boolean)
 
@@ -116,7 +121,11 @@ function UnifiedResultRow({ r, onSelect }: { r: UnifiedMusicResult; onSelect: ()
       <Cover url={r.cover_url} album={isAlbum} />
       <span className="pick-text">
         <span className="result-title-line">
-          {isAlbum && <span className="entry-kind-badge">Альбом</span>}
+          {badgeLabel && (
+            <span className={`entry-kind-badge ${r.release_type === 'single' ? 'is-single' : ''}`.trim()}>
+              {badgeLabel}
+            </span>
+          )}
           {isVideo && (
             <span className="entry-video-badge">
               <IconPlay size={9} />
@@ -484,6 +493,8 @@ export function TrackAdder({
       const additional = deduplicateAdditionalLinks(primaryLink, carryLinks)
       setDraft({
         kind: 'album',
+        releaseType: data.release_type ?? a.release_type ?? 'album',
+        resolveUrl: normalized,
         title: a.title,
         artist: a.artist,
         albumTitle: a.title,
@@ -514,6 +525,8 @@ export function TrackAdder({
     const additional = deduplicateAdditionalLinks(primaryLink, carryLinks)
     setDraft({
       kind: 'track',
+      releaseType: data.release_type ?? t.release_type ?? null,
+      resolveUrl: normalized,
       title: t.title,
       artist: t.artist,
       albumTitle: t.album_title ?? null,
@@ -546,8 +559,8 @@ export function TrackAdder({
 
   async function selectUnifiedResult(r: UnifiedMusicResult) {
     setError('')
-    if (r.entity_type === 'album') {
-      // Load full album tracklist & verified album metadata while keeping search results available for consecutive additions
+    if (r.entity_type === 'album' || r.link_type === 'album') {
+      // Load authoritative release metadata (distinguishes singles vs full albums and loads tracklists) while keeping search results open
       await resolveDirectUrl(r.primary_url, r.additional_links, {
         mbReleaseId: r.musicbrainz_release_id,
         keepResults: true,
@@ -564,6 +577,8 @@ export function TrackAdder({
     }
     setDraft({
       kind: 'track',
+      releaseType: r.release_type ?? null,
+      resolveUrl: null,
       title: r.title,
       artist: r.artist_name,
       albumTitle: r.album_title,
@@ -586,8 +601,10 @@ export function TrackAdder({
       setError('Укажите никнейм автора заявки')
       return
     }
+    const targetUrl = draft.resolveUrl ?? draft.primaryLink.url
     const extraPayload = {
       additional_links: deduplicateAdditionalLinks(draft.primaryLink, draft.additionalLinks),
+      ...(draft.releaseType ? { release_type: draft.releaseType } : {}),
       ...(draft.isrc ? { isrc: draft.isrc } : {}),
       ...(draft.mbRecordingId ? { musicbrainz_recording_id: draft.mbRecordingId } : {}),
       ...(draft.mbReleaseId ? { musicbrainz_release_id: draft.mbReleaseId } : {}),
@@ -599,12 +616,12 @@ export function TrackAdder({
       replaceId
         ? invokeFn<{ id: string }>('update-track', {
             track_id: replaceId,
-            url: draft.primaryLink.url,
+            url: targetUrl,
             ...extraPayload,
           })
         : invokeFn<{ id: string }>('create-track', {
             day_date: day,
-            url: draft.primaryLink.url,
+            url: targetUrl,
             ...extraPayload,
             ...(delegated ? { on_behalf_of: requesterNick.trim() } : {}),
           }),
@@ -893,7 +910,11 @@ export function TrackAdder({
               <Cover url={draft.coverUrl} album={draft.kind === 'album'} />
               <div className="pick-text">
                 <span className="preview-badges">
-                  {draft.kind === 'album' && <span className="entry-kind-badge">Альбом</span>}
+                  {releaseBadgeLabel(draft.releaseType, draft.kind) && (
+                    <span className={`entry-kind-badge ${draft.releaseType === 'single' ? 'is-single' : ''}`.trim()}>
+                      {releaseBadgeLabel(draft.releaseType, draft.kind)}
+                    </span>
+                  )}
                   {draft.primaryLink.link_type === 'video' && (
                     <span className="entry-video-badge">
                       <IconPlay size={9} />
@@ -913,7 +934,7 @@ export function TrackAdder({
                 </span>
                 <strong>{draft.title}</strong>
                 <small>
-                  {[draft.artist || 'Исполнитель не указан', draft.kind === 'track' ? draft.albumTitle : null]
+                  {[draft.artist || 'Исполнитель не указан', draft.kind === 'track' && draft.releaseType !== 'single' ? draft.albumTitle : null]
                     .filter(Boolean)
                     .join(' · ')}
                 </small>
@@ -942,7 +963,12 @@ export function TrackAdder({
               onChange={(nextPrimary, nextAdditional) => {
                 setDraft((prev) =>
                   prev
-                    ? { ...prev, primaryLink: nextPrimary, additionalLinks: nextAdditional }
+                    ? {
+                        ...prev,
+                        primaryLink: nextPrimary,
+                        additionalLinks: nextAdditional,
+                        resolveUrl: nextPrimary.url === prev.primaryLink.url ? prev.resolveUrl : null,
+                      }
                     : prev,
                 )
               }}
@@ -980,6 +1006,8 @@ export function TrackAdder({
                             }
                             setDraft({
                               kind: 'track',
+                              releaseType: null,
+                              resolveUrl: null,
                               title: t.title,
                               artist: t.artist,
                               albumTitle: draft.albumMeta?.title ?? null,

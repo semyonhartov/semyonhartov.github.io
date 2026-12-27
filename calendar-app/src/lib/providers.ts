@@ -1,3 +1,4 @@
+import { isAlbumEntry } from './tracks'
 import type {
   EntryKind,
   ExternalMusicLink,
@@ -459,14 +460,14 @@ export function deduplicateAdditionalLinks(
 }
 
 /** Collects deduplicated `[primary, ...additional]` platform links for an existing saved track or album. */
-export function collectEntryLinks(entry: Pick<Track, 'source' | 'external_url' | 'primary_external_id' | 'link_type' | 'kind' | 'additional_links'>): {
+export function collectEntryLinks(entry: Pick<Track, 'source' | 'external_url' | 'primary_external_id' | 'link_type' | 'kind' | 'release_type' | 'additional_links'>): {
   primary: ExternalMusicLink
   additional: ExternalMusicLink[]
 } {
   const provider: MusicProviderId = (entry.source in PROVIDER_META ? entry.source : 'yandex_music') as MusicProviderId
   const linkType: LinkType =
     entry.link_type ??
-    (entry.kind === 'album' ? 'album' : provider === 'youtube' ? 'video' : 'track')
+    (isAlbumEntry(entry) ? 'album' : provider === 'youtube' ? 'video' : 'track')
 
   const primary: ExternalMusicLink = {
     provider,

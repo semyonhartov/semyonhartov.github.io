@@ -1,6 +1,14 @@
 import { generateTonalSpotPalette, isHex, seasonAccent, type TonalSpotPalette } from './color'
 import { formatLongDate } from './date'
-import { formatReleaseDate, formatTrackCount, isDelegatedTrack, safeFilenameSlug, type TrackGroup } from './tracks'
+import {
+  formatReleaseDate,
+  formatTrackCount,
+  isAlbumEntry,
+  isDelegatedTrack,
+  releaseBadgeLabel,
+  safeFilenameSlug,
+  type TrackGroup,
+} from './tracks'
 import type { ThemeMode } from './types'
 
 /**
@@ -441,7 +449,7 @@ export function layoutUserGroupExport(
   // Pass 1: Prepare normalized publication fields & compute content-aware dynamic PNG width
   // (strictly for PNG exports; interactive web buttons reserve 0px and never influence width).
   const preparedEntries = group.entries.map((entry) => {
-    const isAlbum = entry.kind === 'album'
+    const isAlbum = isAlbumEntry(entry)
     const entryDelegated = isDelegatedTrack(entry)
     const itemPadX = 9
     const itemPadY = isAlbum ? 7 : 6
@@ -453,7 +461,8 @@ export function layoutUserGroupExport(
     const likeWidth = likeCount !== null ? Math.ceil(15 + measure(likeText, itemsFontLike, 0)) : 0
     const likeGap = likeCount !== null ? 10 : 0
 
-    const badgeText = isAlbum ? 'АЛЬБОМ' : (!group.isDelegated && entryDelegated ? 'ПО ЗАЯВКЕ' : null)
+    const kindBadge = releaseBadgeLabel(entry.release_type, entry.kind, true)
+    const badgeText = kindBadge ?? (!group.isDelegated && entryDelegated ? 'ПО ЗАЯВКЕ' : null)
     const badgeHeight = badgeText ? 14 : 0
     const badgeWidth = badgeText ? Math.ceil(measure(badgeText, kindBadgeFont, 0.4) + 10) : 0
     const badgeInlineGap = badgeText ? 6 : 0

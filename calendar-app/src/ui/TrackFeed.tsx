@@ -14,8 +14,10 @@ import {
   formatShowAllPublications,
   formatTrackCount,
   groupTracksByAuthor,
+  isAlbumEntry,
   isDelegatedTrack,
   moveArrayItem,
+  releaseBadgeLabel,
   type TrackGroup,
 } from '../lib/tracks'
 import type { ThemeMode, Track } from '../lib/types'
@@ -238,7 +240,8 @@ export function TrackFeed({
         const isGroupOpen = !isCollapsibleGroup || isGroupExpanded || forceGroupExpanded
 
         const renderEntryRow = (t: Track, index: number) => {
-          const isAlbum = t.kind === 'album'
+          const isAlbum = isAlbumEntry(t)
+          const kindBadge = releaseBadgeLabel(t.release_type, t.kind)
           const isVideo = !isAlbum && t.link_type === 'video'
           const delegated = isDelegatedTrack(t)
           const canManage = isAdmin || (!delegated && Boolean(userId) && userId === t.user_id)
@@ -334,9 +337,13 @@ export function TrackFeed({
               )}
 
               <div className="pick-text">
-                {(isAlbum || isVideo) && (
+                {(kindBadge || isVideo) && (
                   <span className="entry-badges">
-                    {isAlbum && <span className="entry-kind-badge">Альбом</span>}
+                    {kindBadge && (
+                      <span className={`entry-kind-badge ${t.release_type === 'single' ? 'is-single' : ''}`.trim()}>
+                        {kindBadge}
+                      </span>
+                    )}
                     {isVideo && (
                       <span className="entry-video-badge">
                         <IconPlay size={9} />

@@ -20,7 +20,11 @@ await build({
         moveArrayItem,
         applyGroupOrder,
         safeFilenameSlug,
+        resolveEntryReleaseType,
+        isAlbumEntry,
+        releaseBadgeLabel,
       } from './src/lib/tracks.ts'
+      export { FOOTER_SOCIAL_LINKS } from './src/lib/siteLinks.ts'
       export {
         areSameDestinationUrl,
         checkMusicUrl,
@@ -78,6 +82,10 @@ const {
   moveArrayItem,
   applyGroupOrder,
   safeFilenameSlug,
+  resolveEntryReleaseType,
+  isAlbumEntry,
+  releaseBadgeLabel,
+  FOOTER_SOCIAL_LINKS,
   areSameDestinationUrl,
   checkMusicUrl,
   deduplicateAdditionalLinks,
@@ -99,6 +107,7 @@ const {
   drawUserGroupLayoutToContext,
   dayTonalSpotStyle,
   generateTonalSpotPalette,
+  App,
   DayShareCard,
   TrackFeed,
   Collapsible,
@@ -811,4 +820,137 @@ test('Section 18 regressions: PNG like counts & dynamic width, normalized URL de
   assert.match(css, /\.expandable\.is-closed\s*\{[\s\S]*height:\s*0;/, 'closed Expandable enforces height: 0 in CSS without inline style conflicts')
   assert.match(css, /\.expandable-inner\s*\{[\s\S]*opacity var\(--dur-collapse\) var\(--ease-out\),[\s\S]*transform var\(--dur-collapse\) var\(--ease-out\)/, 'inner fade/motion matches height transition duration and easing symmetrically')
   assert.match(css, /\.group-toggle-btn\s*\{[\s\S]*border-radius:\s*var\(--r-md\);/, 'expand/collapse button uses rounded-rectangle proportions matching track cards')
+})
+
+test('Release-type propagation across TrackFeed and PNG export: singles render as singles, albums remain albums, EPs and unknown multi-track releases display accurately', () => {
+  assert.equal(resolveEntryReleaseType({ kind: 'album' }), 'album')
+  assert.equal(resolveEntryReleaseType({ kind: 'track' }), null)
+  assert.equal(resolveEntryReleaseType({ kind: 'track', release_type: 'single' }), 'single')
+  assert.equal(isAlbumEntry({ kind: 'track', release_type: 'single' }), false)
+  assert.equal(isAlbumEntry({ kind: 'album', release_type: 'single' }), false)
+  assert.equal(isAlbumEntry({ kind: 'album', release_type: 'album' }), true)
+  assert.equal(isAlbumEntry({ kind: 'album' }), true)
+  assert.equal(releaseBadgeLabel('single', 'track'), 'Сингл')
+  assert.equal(releaseBadgeLabel('single', 'track', true), null)
+  assert.equal(releaseBadgeLabel('album', 'album'), 'Альбом')
+  assert.equal(releaseBadgeLabel('ep', 'album'), 'EP')
+  assert.equal(releaseBadgeLabel('compilation', 'album'), 'Сборник')
+  assert.equal(releaseBadgeLabel('unknown', 'album'), 'Релиз')
+  assert.equal(releaseBadgeLabel('unknown', 'track'), null)
+
+  const entries = [
+    {
+      id: 'single-1',
+      kind: 'track',
+      release_type: 'single',
+      sort_order: 1,
+      user_id: 'u1',
+      nickname: 'Alex',
+      title: 'Сигарета',
+      artist: 'Ручной Рептилоид',
+      external_url: 'https://music.yandex.ru/album/34120987/track/132456789',
+      album_id: '34120987',
+      track_count: 1,
+      cover_url: null,
+      source: 'yandex_music',
+      like_count: 0,
+      liked: false,
+    },
+    {
+      id: 'ep-1',
+      kind: 'album',
+      release_type: 'ep',
+      sort_order: 2,
+      user_id: 'u1',
+      nickname: 'Alex',
+      title: 'Jar of Flies',
+      artist: 'Alice in Chains',
+      external_url: 'https://music.yandex.ru/album/555',
+      album_id: '555',
+      track_count: 7,
+      cover_url: null,
+      source: 'yandex_music',
+      like_count: 0,
+      liked: false,
+    },
+    {
+      id: 'unknown-multi-1',
+      kind: 'album',
+      release_type: 'unknown',
+      sort_order: 3,
+      user_id: 'u1',
+      nickname: 'Alex',
+      title: 'Макси-сингл',
+      artist: 'Артист',
+      external_url: 'https://music.yandex.ru/album/556',
+      album_id: '556',
+      track_count: 3,
+      cover_url: null,
+      source: 'yandex_music',
+      like_count: 0,
+      liked: false,
+    },
+  ]
+
+  // Pass editingId to force expanded rendering of all 3 items in TrackFeed
+  const html = renderToStaticMarkup(createElement(TrackFeed, {
+    date: '2026-12-16',
+    tracks: entries,
+    userId: 'u1',
+    isAdmin: false,
+    editingId: 'ep-1',
+    removingId: null,
+    onLike() {},
+    onToggleEdit() {},
+    onRemove() {},
+    onOpenCover() {},
+  }))
+  assert.match(html, /<span class="entry-kind-badge is-single">Сингл<\/span>/, 'single renders subtle Сингл pill, not Альбом')
+  assert.match(html, /<span class="entry-kind-badge">EP<\/span>/, 'EP renders EP pill')
+  assert.match(html, /<span class="entry-kind-badge">Релиз<\/span>/, 'unknown multi-track release never gets false Альбом pill')
+  assert.doesNotMatch(html, /<span class="entry-kind-badge">Альбом<\/span>/, 'none of single/EP/unknown rendered as Альбом')
+
+  const [group] = groupTracksByAuthor(entries)
+  const pngPlan = layoutUserGroupExport({
+    date: '2026-12-16',
+    dayTitle: 'Классификация',
+    group,
+    accentColor: '#4f98bf',
+    mode: 'dark',
+  })
+  assert.equal(pngPlan.items[0].isAlbum, false, 'single exports as non-album single row in PNG')
+  assert.equal(pngPlan.items[0].badgeText, null, 'single has no АЛЬБОМ badge in PNG')
+  assert.equal(pngPlan.items[1].isAlbum, true)
+  assert.equal(pngPlan.items[1].badgeText, 'EP')
+  assert.equal(pngPlan.items[2].isAlbum, true)
+  assert.equal(pngPlan.items[2].badgeText, 'РЕЛИЗ')
+})
+
+test('Redesigned footer retains existing text, renders verified TikTok/Telegram/Email SVG links with accessibility & security attributes, and CSS enforces MD3 surface hierarchy & focus polish', () => {
+  assert.deepEqual(
+    FOOTER_SOCIAL_LINKS.map((l) => [l.id, l.href]),
+    [
+      ['tiktok', 'https://www.tiktok.com/@semyonhartov'],
+      ['telegram', 'https://t.me/semyonhartov'],
+      ['email', 'mailto:semyonhartov@gmail.com'],
+    ],
+  )
+
+  const appHtml = renderToStaticMarkup(createElement(App))
+  assert.match(appHtml, /<footer class="app-footer">/)
+  assert.match(appHtml, /TrackAdvent © 2026/, 'preserves existing copyright text')
+  assert.match(appHtml, /Собери свой декабрь по одному треку за раз\./, 'preserves existing footer tagline')
+  assert.match(appHtml, /href="https:\/\/www\.tiktok\.com\/@semyonhartov"[^>]*aria-label="TikTok \(@semyonhartov\)"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/)
+  assert.match(appHtml, /href="https:\/\/t\.me\/semyonhartov"[^>]*aria-label="Telegram \(@semyonhartov\)"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/)
+  assert.match(appHtml, /href="mailto:semyonhartov@gmail\.com"[^>]*aria-label="Написать на почту semyonhartov@gmail\.com"/)
+  const footerChunk = appHtml.match(/<footer class="app-footer">[\s\S]*?<\/footer>/)?.[0] ?? ''
+  assert.equal((footerChunk.match(/<svg /g) ?? []).length, 3, 'renders 3 crisp vector SVG icons (no emoji substitutes)')
+  assert.doesNotMatch(footerChunk, /mailto:[^>]*target="_blank"/, 'mailto link does not force blank tab')
+
+  const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8')
+  assert.match(css, /--md-surface-container-low:\s*#f4f9fc/, 'light mode has distinct MD3 tonal surface ramp')
+  assert.match(css, /--md-surface-container-low:\s*#1d2e38/, 'dark mode has distinct MD3 tonal surface ramp')
+  assert.match(css, /\.collapsible-trigger:focus-visible\s*\{[\s\S]*outline-offset:\s*-2px;/, 'collapsible trigger focus ring is inset and never clipped by overflow:hidden')
+  assert.match(css, /\.footer-social-link:focus-visible/, 'footer social icon links define explicit focus-visible styling')
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/, 'reduced-motion CSS fallback present')
 })

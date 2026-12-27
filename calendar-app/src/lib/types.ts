@@ -1,5 +1,7 @@
 export type ThemeMode = 'light' | 'dark'
 export type EntryKind = 'track' | 'album'
+export type ReleaseType = 'single' | 'album' | 'ep' | 'compilation' | 'unknown'
+export type ReleaseInconsistency = 'single_with_multiple_tracks' | 'track_count_mismatch' | null
 
 export type MusicProviderId =
   | 'yandex_music'
@@ -28,6 +30,7 @@ export interface ExternalMusicLink {
 export interface UnifiedMusicResult {
   id: string
   entity_type: EntryKind
+  release_type?: ReleaseType | null
   title: string
   artist_name: string | null
   album_title: string | null
@@ -106,6 +109,7 @@ export interface AlbumTrackSummary {
 export interface Track {
   id: string
   kind?: EntryKind
+  release_type?: ReleaseType | null
   user_id: string | null
   title: string
   artist: string | null
@@ -142,32 +146,40 @@ export interface DayDetail extends CalendarDay {
 /** Normalized track metadata returned by `track-metadata` / legacy `yandex-search`. */
 export interface TrackMeta {
   source: MusicProviderId
+  release_type?: ReleaseType | null
   external_url: string
   primary_external_id?: string | null
   link_type?: LinkType
   video_classification?: VideoClassification | null
   title: string
   artist: string | null
+  album_id?: string | null
   album_title?: string | null
   cover_url: string | null
   duration_ms?: number | null
   release_date?: string | null
+  track_count?: number | null
 }
 
 export interface AlbumMeta {
   source?: MusicProviderId
+  release_type?: ReleaseType | null
+  provider_release_type?: string | null
+  inconsistency?: ReleaseInconsistency
   album_id: string
   title: string
   artist: string | null
   cover_url: string | null
   release_date: string | null
-  track_count: number
+  track_count: number | null
   external_url: string
   tracks: TrackMeta[]
   album_tracks?: AlbumTrackSummary[]
 }
 
-export type ResolvedLink = { kind: 'track'; track: TrackMeta } | { kind: 'album'; album: AlbumMeta }
+export type ResolvedLink =
+  | { kind: 'track'; release_type?: ReleaseType | null; track: TrackMeta }
+  | { kind: 'album'; release_type?: ReleaseType | null; inconsistency?: ReleaseInconsistency; album: AlbumMeta }
 
 export interface Theme {
   id: string
