@@ -9,17 +9,31 @@ interface Props {
   className?: string
   style?: CSSProperties
   dataAccentSeed?: string
-  /** wide = admin/day panels, narrow = auth/confirm */
+  /** wide = admin/day/profile panels, narrow = auth/confirm */
   size?: 'narrow' | 'wide'
+  /** Set true when layered above another open Modal (e.g. ProfileDialog opened from DayDialog). */
+  stacked?: boolean
 }
+
+const activeModalStack: symbol[] = []
+let savedBodyOverflow: string | null = null
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-/** Accessible dialog with internal zero-shift overlay scrollbar, Esc/backdrop close, and smooth transitions. */
-export function Modal({ label, onClose, children, className = '', style, dataAccentSeed, size = 'wide' }: Props) {
+/** Accessible dialog with stacking-safe Esc handling, internal zero-shift overlay scrollbar, and focus restoration. */
+export function Modal({
+  label,
+  onClose,
+  children,
+  className = '',
+  style,
+  dataAccentSeed,
+  size = 'wide',
+  stacked = false,
+}: Props) {
   const ref = useRef<HTMLElement>(null)
   const [closing, setClosing] = useState(false)
   const closedRef = useRef(false)
@@ -37,13 +51,19 @@ export function Modal({ label, onClose, children, className = '', style, dataAcc
   }, [onClose])
 
   useEffect(() => {
+    const token = Symbol('modal')
     const prevFocus = document.activeElement as HTMLElement | null
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    if (activeModalStack.length === 0) {
+      savedBodyOverflow = document.body.style.overflow
+      document.body.style.overflow = 'hidden'
+    }
+    activeModalStack.push(token)
     ref.current?.focus()
+
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
+      if (e.key === 'Escape' && activeModalStack[activeModalStack.length - 1] === token) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
         requestClose()
       }
     }
@@ -51,14 +71,19 @@ export function Modal({ label, onClose, children, className = '', style, dataAcc
     return () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current)
       document.removeEventListener('keydown', onKey, false)
-      document.body.style.overflow = prevOverflow
+      const idx = activeModalStack.lastIndexOf(token)
+      if (idx !== -1) activeModalStack.splice(idx, 1)
+      if (activeModalStack.length === 0 && savedBodyOverflow !== null) {
+        document.body.style.overflow = savedBodyOverflow
+        savedBodyOverflow = null
+      }
       prevFocus?.focus?.()
     }
   }, [requestClose])
 
   return (
     <div
-      className={`scrim ${closing ? 'is-closing' : ''}`}
+      className={`scrim ${stacked ? 'is-stacked' : ''} ${closing ? 'is-closing' : ''}`.trim()}
       onMouseDown={(e) => { if (e.target === e.currentTarget) requestClose() }}
     >
       <section

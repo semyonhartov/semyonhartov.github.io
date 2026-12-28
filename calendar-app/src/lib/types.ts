@@ -67,6 +67,20 @@ export interface ProviderSearchStatus {
   duration_ms: number
   http_status?: number
   message?: string
+  raw_count?: number
+  parsed_count?: number
+  rejected_count?: number
+  has_more?: boolean
+  next_cursor?: string | null
+  cached?: boolean
+}
+
+export interface UnifiedSearchDiagnostics {
+  request_id: string
+  raw_total: number
+  parsed_total: number
+  rejected_total: number
+  deduped_total: number
 }
 
 export interface UnifiedSearchResponse {
@@ -74,6 +88,9 @@ export interface UnifiedSearchResponse {
   results: UnifiedMusicResult[]
   providers: ProviderSearchStatus[]
   partial: boolean
+  has_more?: boolean
+  next_cursors?: Partial<Record<MusicProviderId, string>>
+  diagnostics?: UnifiedSearchDiagnostics
 }
 
 export interface CalendarDay {
@@ -190,4 +207,36 @@ export interface Theme {
   can_repeat_next_month: boolean
 }
 
-export interface Profile { nickname: string | null }
+export interface Profile {
+  nickname: string | null
+  preferred_provider?: MusicProviderId | null
+}
+
+export interface PublicProfileStats {
+  days_count: number
+  total_publications: number
+  tracks_count: number
+  albums_count: number
+  likes_received: number
+}
+
+export interface PublicProfileEntry extends Track {
+  day_date: string
+  day_theme_title?: string | null
+  day_accent_color?: string | null
+  day_special_icon?: string | null
+}
+
+export interface PublicProfileData {
+  user_id: string | null
+  nickname: string | null
+  is_delegated: boolean
+  stats: PublicProfileStats
+  entries: PublicProfileEntry[]
+  has_more: boolean
+  next_offset: number
+}
+
+export type ProfileTarget =
+  | { userId: string; initialOpenSettings?: boolean }
+  | { delegatedNickname: string }

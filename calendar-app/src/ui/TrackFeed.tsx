@@ -7,7 +7,7 @@ import {
 } from 'react'
 import { errorMessage } from '../lib/api'
 import { isHex, seasonAccent } from '../lib/color'
-import { collectEntryLinks, getProviderMeta } from '../lib/providers'
+import { getProviderMeta, resolveOutboundEntryLinks } from '../lib/providers'
 import { downloadUserGroupPng } from '../lib/sharePng'
 import {
   formatReleaseDate,
@@ -20,7 +20,7 @@ import {
   releaseBadgeLabel,
   type TrackGroup,
 } from '../lib/tracks'
-import type { ThemeMode, Track } from '../lib/types'
+import type { MusicProviderId, ProfileTarget, ThemeMode, Track } from '../lib/types'
 import { Expandable } from './Expandable'
 import {
   IconArrowDown,
@@ -52,6 +52,7 @@ interface Props {
   tracks: Track[]
   userId: string | null
   isAdmin: boolean
+  preferredProvider?: MusicProviderId | null
   editingId: string | null
   removingId: string | null
   freshIds?: ReadonlySet<string>
@@ -59,6 +60,7 @@ interface Props {
   onToggleEdit: (id: string | null) => void
   onRemove: (entry: Track) => void
   onOpenCover: (entry: Track) => void
+  onOpenProfile?: (target: ProfileTarget) => void
   onSaveOrder?: (groupKey: string, orderedIds: string[]) => Promise<void>
   onNotify?: (message: string) => void
   renderEditor?: (entry: Track) => ReactNode
@@ -72,6 +74,7 @@ export function TrackFeed({
   tracks,
   userId,
   isAdmin,
+  preferredProvider = null,
   editingId,
   removingId,
   freshIds,
@@ -79,6 +82,7 @@ export function TrackFeed({
   onToggleEdit,
   onRemove,
   onOpenCover,
+  onOpenProfile,
   onSaveOrder,
   onNotify,
   renderEditor,
@@ -252,7 +256,7 @@ export function TrackFeed({
             releaseLabel,
             albumCount,
           ].filter(Boolean)
-          const entryLinks = collectEntryLinks(t)
+          const entryLinks = resolveOutboundEntryLinks(t, preferredProvider)
           const primaryProviderMeta = getProviderMeta(entryLinks.primary.provider)
           const hasAdditionalLinks = entryLinks.additional.length > 0
           const hasTracklist = !isReordering && isAlbum && Array.isArray(t.album_tracks) && t.album_tracks.length > 0
@@ -357,7 +361,7 @@ export function TrackFeed({
                 ) : (
                   <a
                     className="entry-title-link"
-                    href={t.external_url}
+                    href={entryLinks.primary.url}
                     target="_blank"
                     rel="noopener noreferrer"
                     title={`Открыть в ${primaryProviderMeta.label}`}
@@ -533,7 +537,29 @@ export function TrackFeed({
           >
             <header className="author-header">
               <div className="author-identity">
-                <strong className="author-name">{`От ${group.nickname}`}</strong>
+                {onOpenProfile && (group.isDelegated ? Boolean(group.nickname) : Boolean(group.userId)) ? (
+                  <span className="author-name">
+                    <span className="author-prefix">От </span>
+                    <button
+                      type="button"
+                      className="author-link-btn"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        if (group.isDelegated) {
+                          onOpenProfile({ delegatedNickname: group.nickname })
+                        } else if (group.userId) {
+                          onOpenProfile({ userId: group.userId })
+                        }
+                      }}
+                      title={`Открыть профиль ${group.nickname}`}
+                      aria-label={`Открыть профиль ${group.nickname}`}
+                    >
+                      {group.nickname}
+                    </button>
+                  </span>
+                ) : (
+                  <strong className="author-name">{`От ${group.nickname}`}</strong>
+                )}
                 {group.isDelegated && (
                   <span
                     className="delegated-badge"

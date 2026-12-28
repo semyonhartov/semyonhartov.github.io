@@ -25,12 +25,21 @@ await build({
         releaseBadgeLabel,
       } from './src/lib/tracks.ts'
       export { FOOTER_SOCIAL_LINKS } from './src/lib/siteLinks.ts'
+      export { validateNicknameClient, RESERVED_NICKNAMES } from './src/lib/nickname.ts'
+      export {
+        getEmailVerificationState,
+        getAuthRedirectUrl,
+        translateAuthCallbackError,
+      } from './src/lib/auth.ts'
       export {
         areSameDestinationUrl,
         checkMusicUrl,
         deduplicateAdditionalLinks,
         normalizeDestinationUrl,
         parseClientAdditionalLink,
+        pickPreferredResultLinks,
+        resolveOutboundEntryLinks,
+        INTEGRATED_PREFERRED_PROVIDERS,
         filterUnifiedResults,
         summarizeProviderStatuses,
         collectEntryLinks,
@@ -57,6 +66,7 @@ await build({
       export { TrackAdder } from './src/ui/TrackAdder.tsx'
       export { CoverLightbox } from './src/ui/CoverLightbox.tsx'
       export { Modal } from './src/ui/Modal.tsx'
+      export { ProfileDialog, groupProfileEntriesByDay } from './src/ui/ProfileDialog.tsx'
       export { ScrollArea } from './src/ui/ScrollArea.tsx'
     `,
     resolveDir: new URL('..', import.meta.url).pathname,
@@ -86,11 +96,19 @@ const {
   isAlbumEntry,
   releaseBadgeLabel,
   FOOTER_SOCIAL_LINKS,
+  validateNicknameClient,
+  RESERVED_NICKNAMES,
+  getEmailVerificationState,
+  getAuthRedirectUrl,
+  translateAuthCallbackError,
   areSameDestinationUrl,
   checkMusicUrl,
   deduplicateAdditionalLinks,
   normalizeDestinationUrl,
   parseClientAdditionalLink,
+  pickPreferredResultLinks,
+  resolveOutboundEntryLinks,
+  INTEGRATED_PREFERRED_PROVIDERS,
   filterUnifiedResults,
   summarizeProviderStatuses,
   collectEntryLinks,
@@ -115,6 +133,8 @@ const {
   TrackAdder,
   CoverLightbox,
   Modal,
+  ProfileDialog,
+  groupProfileEntriesByDay,
   ScrollArea,
 } = await import(bundlePath)
 
@@ -343,8 +363,10 @@ test('Collapsible has single-layer frame (no .card.inset double padding), Modal/
   assert.match(css, /--bg:\s*#16232b/, 'homepage dark theme preserves original global background')
   assert.doesNotMatch(css, /\.author-avatar\b/, 'unused avatar CSS removed cleanly')
   assert.match(css, /scrollbar-width:\s*none/, 'native scrollbars hidden to prevent layout shift')
-  assert.match(css, /--cal-cols-visible:\s*4\.15/, 'mobile calendar displays ~4 day columns at a time')
-  assert.match(css, /scroll-snap-type:\s*x proximity/, 'mobile calendar uses touch horizontal scroll snapping')
+  assert.match(css, /--shell-max:\s*1560px/, 'desktop shell expands wider than calendar')
+  assert.match(css, /--calendar-max:\s*1080px/, 'calendar retains centered desktop max width')
+  assert.match(css, /--cal-cols-visible:\s*4\b/, 'mobile calendar exposes exact 4 weekday columns')
+  assert.doesNotMatch(css, /--cal-cols-visible:\s*4\.15/, 'no partial 4.15 clipped column')
   assert.doesNotMatch(css, /\.track:not\(\.is-reorder-row\)\s*\.track-actions\s*\{\s*grid-column:\s*1\s*\/\s*-1/, 'track buttons never drop onto a full-width empty row')
 
   // Scoped day-panel Modal carries isolated MD3 Tonal Spot attributes and custom properties
@@ -926,7 +948,7 @@ test('Release-type propagation across TrackFeed and PNG export: singles render a
   assert.equal(pngPlan.items[2].badgeText, 'РЕЛИЗ')
 })
 
-test('Redesigned footer retains existing text, renders verified TikTok/Telegram/Email SVG links with accessibility & security attributes, and CSS enforces MD3 surface hierarchy & focus polish', () => {
+test('Redesigned icon-only right-aligned footer removes copyright/tagline, renders verified TikTok/Telegram/Email SVG links, and CSS enforces MD3 surface hierarchy & focus polish', () => {
   assert.deepEqual(
     FOOTER_SOCIAL_LINKS.map((l) => [l.id, l.href]),
     [
@@ -938,8 +960,8 @@ test('Redesigned footer retains existing text, renders verified TikTok/Telegram/
 
   const appHtml = renderToStaticMarkup(createElement(App))
   assert.match(appHtml, /<footer class="app-footer">/)
-  assert.match(appHtml, /TrackAdvent © 2026/, 'preserves existing copyright text')
-  assert.match(appHtml, /Собери свой декабрь по одному треку за раз\./, 'preserves existing footer tagline')
+  assert.doesNotMatch(appHtml, /TrackAdvent © 2026/, 'copyright text removed from footer')
+  assert.doesNotMatch(appHtml, /Собери свой декабрь по одному треку за раз\./, 'footer tagline removed')
   assert.match(appHtml, /href="https:\/\/www\.tiktok\.com\/@semyonhartov"[^>]*aria-label="TikTok \(@semyonhartov\)"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/)
   assert.match(appHtml, /href="https:\/\/t\.me\/semyonhartov"[^>]*aria-label="Telegram \(@semyonhartov\)"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/)
   assert.match(appHtml, /href="mailto:semyonhartov@gmail\.com"[^>]*aria-label="Написать на почту semyonhartov@gmail\.com"/)
@@ -948,9 +970,227 @@ test('Redesigned footer retains existing text, renders verified TikTok/Telegram/
   assert.doesNotMatch(footerChunk, /mailto:[^>]*target="_blank"/, 'mailto link does not force blank tab')
 
   const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8')
+  assert.match(css, /footer,\s*\.app-footer\s*\{[\s\S]*justify-content:\s*flex-end;/, 'footer aligns icons to the right')
   assert.match(css, /--md-surface-container-low:\s*#f4f9fc/, 'light mode has distinct MD3 tonal surface ramp')
   assert.match(css, /--md-surface-container-low:\s*#1d2e38/, 'dark mode has distinct MD3 tonal surface ramp')
   assert.match(css, /\.collapsible-trigger:focus-visible\s*\{[\s\S]*outline-offset:\s*-2px;/, 'collapsible trigger focus ring is inset and never clipped by overflow:hidden')
   assert.match(css, /\.footer-social-link:focus-visible/, 'footer social icon links define explicit focus-visible styling')
   assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)/, 'reduced-motion CSS fallback present')
+})
+
+test('Phase 2: strict nickname validation, preferred music platform selection, email verification state, clickable authors, and Public vs Owner ProfileDialog', () => {
+  // 1) Client nickname validator mirrors server rules strictly
+  assert.deepEqual(validateNicknameClient('сте\u0308па_2026'), { ok: true, value: 'стёпа_2026' })
+  assert.equal(validateNicknameClient('valid_user_24chars_ok').ok, true)
+  for (const bad of ['ab', 'a'.repeat(25), 'with space', '<img src=x>', 'https://a.ru', 'www_site', '_lead', 'trail_', 'a__b', 'admin', 'TrackAdvent', 'модератор']) {
+    assert.equal(validateNicknameClient(bad).ok, false, `rejects invalid nickname "${bad}"`)
+  }
+  assert.ok(RESERVED_NICKNAMES.has('trackadvent'))
+
+  // 2) Preferred music platform automatic selection with safe fallback
+  assert.deepEqual([...INTEGRATED_PREFERRED_PROVIDERS], ['yandex_music', 'apple_music', 'youtube', 'spotify', 'soundcloud'])
+  const multiResult = {
+    primary_provider: 'yandex_music',
+    primary_external_id: '1',
+    primary_url: 'https://music.yandex.ru/track/1',
+    link_type: 'track',
+    available_links: [
+      { provider: 'yandex_music', external_id: '1', url: 'https://music.yandex.ru/track/1', link_type: 'track', verification_status: 'verified' },
+      { provider: 'apple_music', external_id: '2', url: 'https://music.apple.com/ru/song/2', link_type: 'track', verification_status: 'matched' },
+    ],
+    additional_links: [
+      { provider: 'apple_music', external_id: '2', url: 'https://music.apple.com/ru/song/2', link_type: 'track', verification_status: 'matched' },
+    ],
+  }
+  const applePick = pickPreferredResultLinks(multiResult, 'apple_music')
+  assert.equal(applePick.primary.provider, 'apple_music')
+  assert.equal(applePick.additional[0].provider, 'yandex_music')
+  const missingPrefPick = pickPreferredResultLinks(multiResult, 'spotify')
+  assert.equal(missingPrefPick.primary.provider, 'yandex_music', 'falls back predictably when preferred provider unavailable')
+
+  const outbound = resolveOutboundEntryLinks({
+    kind: 'track',
+    source: 'yandex_music',
+    external_url: 'https://music.yandex.ru/track/1',
+    primary_external_id: '1',
+    link_type: 'track',
+    additional_links: [{ provider: 'apple_music', external_id: '2', url: 'https://music.apple.com/ru/song/2', link_type: 'track', verification_status: 'matched' }],
+  }, 'apple_music')
+  assert.equal(outbound.primary.provider, 'apple_music')
+  assert.equal(outbound.additional[0].provider, 'yandex_music')
+
+  // 3) Email verification state & canonical redirect URL
+  assert.equal(getEmailVerificationState({ email: 'a@b.ru' }).verified, false, 'presence of email alone is NEVER verified')
+  assert.equal(getEmailVerificationState({ email: 'a@b.ru', email_confirmed_at: '2026-12-28T00:00:00Z', new_email: 'c@d.ru' }).verified, true)
+  assert.equal(getEmailVerificationState({ email: 'a@b.ru', email_confirmed_at: '2026-12-28T00:00:00Z', new_email: 'c@d.ru' }).pendingNewEmail, 'c@d.ru')
+  assert.equal(getAuthRedirectUrl({ hostname: 'hartov.ru', origin: 'https://hartov.ru', pathname: '/trackadvent/' }), 'https://hartov.ru/trackadvent/')
+  assert.match(translateAuthCallbackError('otp_expired', 'Email link is invalid or has expired'), /устарела/i)
+
+  // 4) TrackFeed renders clickable author button for real users & delegated users, plain text for deleted users
+  const feedHtml = renderToStaticMarkup(createElement(TrackFeed, {
+    date: '2026-12-16',
+    tracks: [
+      { id: 't1', kind: 'track', user_id: 'u1', nickname: 'stepa_fan', title: 'Track 1', artist: 'A', external_url: 'https://music.yandex.ru/track/1', cover_url: null, source: 'yandex_music', like_count: 0, liked: false },
+      { id: 't2', kind: 'track', user_id: null, nickname: 'Удалённый пользователь', title: 'Track 2', artist: 'B', external_url: 'https://music.yandex.ru/track/2', cover_url: null, source: 'yandex_music', like_count: 0, liked: false },
+    ],
+    userId: null,
+    isAdmin: false,
+    editingId: null,
+    removingId: null,
+    onLike() {},
+    onToggleEdit() {},
+    onRemove() {},
+    onOpenCover() {},
+    onOpenProfile() {},
+  }))
+  assert.match(feedHtml, /class="author-link-btn"[^>]*aria-label="Открыть профиль stepa_fan">stepa_fan<\/button>/)
+  assert.doesNotMatch(feedHtml, /aria-label="Открыть профиль Удалённый пользователь"/)
+
+  // 5) ProfileDialog: visitor view shows ONLY nickname, stats, and publications by day (no account settings or email); owner view includes account management
+  const sampleProfileData = {
+    user_id: 'u1',
+    nickname: 'stepa_fan',
+    is_delegated: false,
+    stats: { days_count: 2, total_publications: 2, tracks_count: 1, albums_count: 1, likes_received: 4 },
+    entries: [
+      {
+        id: 'p1', day_date: '2026-12-16', day_theme_title: 'Зима', kind: 'album', release_type: 'ep',
+        user_id: 'u1', nickname: 'stepa_fan', title: 'Вот это', artist: 'стёпа ч',
+        external_url: 'https://music.apple.com/ru/album/6787903680', cover_url: null, source: 'apple_music',
+        track_count: 6, like_count: 4, liked: false,
+      },
+      {
+        id: 'p2', day_date: '2026-12-14', day_theme_title: 'Старт', kind: 'track', release_type: 'single',
+        user_id: 'u1', nickname: 'stepa_fan', title: 'Танцевать', artist: 'стёпа ч',
+        external_url: 'https://music.yandex.ru/track/1', cover_url: null, source: 'yandex_music',
+        like_count: 0, liked: false,
+      },
+    ],
+    has_more: false,
+    next_offset: 2,
+  }
+  assert.equal(groupProfileEntriesByDay(sampleProfileData.entries).length, 2)
+
+  const visitorHtml = renderToStaticMarkup(createElement(ProfileDialog, {
+    target: { userId: 'u1' },
+    viewerUserId: null,
+    viewerAuthUser: null,
+    viewerProfile: null,
+    initialData: sampleProfileData,
+    onClose() {},
+    onNeedAuth() {},
+    onProfileUpdated() {},
+    async onAuthUserRefreshed() {},
+    onSignedOut() {},
+    onAccountDeleted() {},
+    notify() {},
+  }))
+  assert.match(visitorHtml, /stepa_fan/)
+  assert.match(visitorHtml, /Вот это/)
+  assert.match(visitorHtml, /EP/)
+  assert.doesNotMatch(visitorHtml, /Управление аккаунтом/, 'visitor never sees account settings')
+  assert.doesNotMatch(visitorHtml, /Удалить аккаунт/, 'visitor never sees delete account control')
+  assert.doesNotMatch(visitorHtml, /secret@example\.com/)
+
+  const ownerHtml = renderToStaticMarkup(createElement(ProfileDialog, {
+    target: { userId: 'u1', initialOpenSettings: true },
+    viewerUserId: 'u1',
+    viewerAuthUser: { id: 'u1', email: 'owner@example.com', email_confirmed_at: undefined, new_email: 'next@example.com' },
+    viewerProfile: { nickname: 'stepa_fan', preferred_provider: 'apple_music' },
+    initialData: sampleProfileData,
+    onClose() {},
+    onNeedAuth() {},
+    onProfileUpdated() {},
+    async onAuthUserRefreshed() {},
+    onSignedOut() {},
+    onAccountDeleted() {},
+    notify() {},
+  }))
+  assert.match(ownerHtml, /Управление аккаунтом/)
+  assert.match(ownerHtml, /owner@example\.com/)
+  assert.match(ownerHtml, /Ожидает подтверждения/)
+  assert.match(ownerHtml, /next@example\.com/)
+  assert.match(ownerHtml, /Выйти из аккаунта/)
+  assert.match(ownerHtml, /Удалить аккаунт/)
+})
+
+test('Follow-up fixes: collapsible profile publication groups, sticky-bottom footer flex shell, and 4-column horizontally scrollable mobile calendar', () => {
+  // 1) Profile publication groups: 1 entry -> no button; 2 entries -> 1 visible + hidden tail; 4 entries -> 1 visible + hidden tail
+  const multiDayProfile = {
+    user_id: 'u1',
+    nickname: 'stepa_fan',
+    is_delegated: false,
+    stats: { days_count: 3, total_publications: 7, tracks_count: 6, albums_count: 1, likes_received: 9 },
+    entries: [
+      { id: 'd16-1', day_date: '2026-12-16', day_theme_title: 'Главный релиз', kind: 'album', release_type: 'ep', user_id: 'u1', nickname: 'stepa_fan', title: 'Вот это', artist: 'стёпа ч', external_url: 'https://music.apple.com/ru/album/6787903680', cover_url: null, source: 'apple_music', track_count: 6, like_count: 4, liked: false },
+      { id: 'd16-2', day_date: '2026-12-16', day_theme_title: 'Главный релиз', kind: 'track', release_type: 'single', user_id: 'u1', nickname: 'stepa_fan', title: 'Скрытый трек дня 16 №2', artist: 'стёпа ч', external_url: 'https://music.yandex.ru/track/102', cover_url: null, source: 'yandex_music', like_count: 1, liked: false },
+      { id: 'd16-3', day_date: '2026-12-16', day_theme_title: 'Главный релиз', kind: 'track', release_type: null, user_id: 'u1', nickname: 'stepa_fan', title: 'Скрытый трек дня 16 №3', artist: 'стёпа ч', external_url: 'https://music.yandex.ru/track/103', cover_url: null, source: 'yandex_music', like_count: 0, liked: false },
+      { id: 'd16-4', day_date: '2026-12-16', day_theme_title: 'Главный релиз', kind: 'track', release_type: null, user_id: 'u1', nickname: 'stepa_fan', title: 'Скрытый трек дня 16 №4', artist: 'стёпа ч', external_url: 'https://music.yandex.ru/track/104', cover_url: null, source: 'yandex_music', like_count: 0, liked: false },
+      { id: 'd15-1', day_date: '2026-12-15', day_theme_title: 'Два трека', kind: 'track', release_type: 'single', user_id: 'u1', nickname: 'stepa_fan', title: 'Первый трек дня 15', artist: 'Артист', external_url: 'https://music.yandex.ru/track/201', cover_url: null, source: 'yandex_music', like_count: 2, liked: false },
+      { id: 'd15-2', day_date: '2026-12-15', day_theme_title: 'Два трека', kind: 'track', release_type: null, user_id: 'u1', nickname: 'stepa_fan', title: 'Скрытый второй трек дня 15', artist: 'Артист', external_url: 'https://music.yandex.ru/track/202', cover_url: null, source: 'yandex_music', like_count: 1, liked: false },
+      { id: 'd14-1', day_date: '2026-12-14', day_theme_title: 'Один трек', kind: 'track', release_type: 'single', user_id: 'u1', nickname: 'stepa_fan', title: 'Единственный трек дня 14', artist: 'Кино', external_url: 'https://music.yandex.ru/track/301', cover_url: null, source: 'yandex_music', like_count: 1, liked: false },
+    ],
+    has_more: true,
+    next_offset: 7,
+  }
+
+  for (const asOwner of [false, true]) {
+    const html = renderToStaticMarkup(createElement(ProfileDialog, {
+      target: { userId: 'u1' },
+      viewerUserId: asOwner ? 'u1' : null,
+      viewerAuthUser: asOwner ? { id: 'u1', email: 'owner@example.com', email_confirmed_at: '2026-12-28T00:00:00Z' } : null,
+      viewerProfile: asOwner ? { nickname: 'stepa_fan', preferred_provider: null } : null,
+      initialData: multiDayProfile,
+      onClose() {},
+      onNeedAuth() {},
+      onProfileUpdated() {},
+      async onAuthUserRefreshed() {},
+      onSignedOut() {},
+      onAccountDeleted() {},
+      notify() {},
+    }))
+
+    // Date headings & stats stay visible while multi-entry days are collapsed by default
+    assert.match(html, /Главный релиз/)
+    assert.match(html, /Два трека/)
+    assert.match(html, /Один трек/)
+    assert.match(html, /Вот это/)
+    assert.match(html, /Первый трек дня 15/)
+    assert.match(html, /Единственный трек дня 14/)
+    assert.doesNotMatch(html, /Скрытый трек дня 16 №2/, 'hidden publications are unmounted when collapsed')
+    assert.doesNotMatch(html, /Скрытый трек дня 16 №3/)
+    assert.doesNotMatch(html, /Скрытый трек дня 16 №4/)
+    assert.doesNotMatch(html, /Скрытый второй трек дня 15/)
+
+    // Exact 2 collapse toggle buttons (for 4-entry day and 2-entry day; 0 for 1-entry day; pagination uses .profile-load-more-btn)
+    assert.equal((html.match(/class="group-toggle-btn is-collapsed"/g) ?? []).length, 2)
+    assert.match(html, />Показать все 4 публикации</)
+    assert.match(html, />Показать все 2 публикации</)
+    assert.match(html, /class="btn profile-load-more-btn"/)
+
+    const day14Chunk = html.match(/data-day-date="2026-12-14"[\s\S]*?<\/section>/)?.[0] ?? ''
+    assert.doesNotMatch(day14Chunk, /group-toggle-btn/, 'single-publication day renders no expand/collapse button')
+    assert.doesNotMatch(day14Chunk, /group-tracks-wrap/, 'single-publication day renders plain tracks list')
+  }
+
+  // 2) Vertical flex layout for sticky-bottom footer (no fixed positioning or margin-top override)
+  const appHtml = renderToStaticMarkup(createElement(App))
+  assert.match(appHtml, /<header class="topbar">[\s\S]*?<div class="app-content">[\s\S]*?<section class="calendar card"[\s\S]*?<\/div><footer class="app-footer">/)
+
+  const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8')
+  assert.match(css, /#root\s*\{[\s\S]*min-height:\s*100dvh;[\s\S]*display:\s*flex;[\s\S]*flex-direction:\s*column;/)
+  assert.match(css, /\.app-content\s*\{[\s\S]*flex:\s*1 0 auto;/)
+  assert.match(css, /footer,\s*\.app-footer\s*\{[\s\S]*margin:\s*auto auto 0;/)
+  assert.doesNotMatch(css, /\.app\s*>\s*\.calendar\s*\+\s*\.app-footer/, 'no fixed top-margin rule overriding margin-top:auto on footer')
+  const footerRule = css.match(/footer,\s*\.app-footer\s*\{[^}]*\}/)?.[0] ?? ''
+  assert.doesNotMatch(footerRule, /position:\s*(fixed|absolute)/, 'footer stays in normal document flow')
+
+  // 3) Restored 4-column horizontally scrollable mobile calendar + unchanged 7-column desktop calendar
+  const mobileBlock = css.slice(css.indexOf('@media (max-width: 700px)'), css.indexOf('@media (max-width: 380px)'))
+  assert.match(mobileBlock, /\.calendar-scroll\s*\{[\s\S]*overflow-x:\s*auto;[\s\S]*overscroll-behavior-x:\s*contain;/)
+  assert.match(mobileBlock, /--cal-cols-visible:\s*4;/)
+  assert.match(mobileBlock, /grid-template-columns:\s*repeat\(7,\s*calc\(\(100%\s*-\s*3\s*\*\s*var\(--cal-gap\)\)\s*\/\s*var\(--cal-cols-visible\)\)\);/)
+  assert.match(mobileBlock, /\.calendar-mobile-bar\s*\{[\s\S]*display:\s*flex;/)
+  const mobileFooterRule = mobileBlock.match(/footer,\s*\.app-footer\s*\{[^}]*\}/)?.[0] ?? ''
+  assert.doesNotMatch(mobileFooterRule, /margin-top:\s*\d+px/, 'mobile footer keeps margin-top:auto instead of fixed margin-top')
 })

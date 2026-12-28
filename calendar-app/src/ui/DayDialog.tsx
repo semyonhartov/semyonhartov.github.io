@@ -3,7 +3,7 @@ import { dayTonalSpotStyle, isHex, seasonAccent } from '../lib/color'
 import { errorMessage, rpc } from '../lib/api'
 import { configured } from '../lib/supabase'
 import { applyGroupOrder, firstAvailableUserCover } from '../lib/tracks'
-import type { CalendarDay, DayDetail, Profile, ThemeMode, Track } from '../lib/types'
+import type { CalendarDay, DayDetail, Profile, ProfileTarget, ThemeMode, Track } from '../lib/types'
 import { Collapsible } from './Collapsible'
 import { CoverLightbox } from './CoverLightbox'
 import { DayEditor, type DayDraft } from './DayEditor'
@@ -21,9 +21,11 @@ interface Props {
   isAdmin: boolean
   userId: string | null
   profile: Profile | null
+  profileVersion?: number
   onClose: () => void
   onNeedAuth: () => void
   onProfile: (nickname: string) => void
+  onOpenProfile?: (target: ProfileTarget) => void
   onDayChanged: (day: CalendarDay) => void
   notify: (message: string) => void
 }
@@ -47,9 +49,11 @@ export function DayDialog({
   isAdmin,
   userId,
   profile,
+  profileVersion = 0,
   onClose,
   onNeedAuth,
   onProfile,
+  onOpenProfile,
   onDayChanged,
   notify,
 }: Props) {
@@ -117,6 +121,11 @@ export function DayDialog({
     if (configured) void load()
     else setLoading(false)
   }, [load, userId])
+
+  // Refresh open day tracks when the user changes their nickname or deletes their account in ProfileDialog
+  useEffect(() => {
+    if (profileVersion > 0 && configured) void reloadTracks()
+  }, [profileVersion, reloadTracks])
 
   async function saveDay() {
     setEditorBusy(true); setEditorError('')
@@ -268,6 +277,7 @@ export function DayDialog({
                   signedIn={!!userId}
                   isAdmin={isAdmin}
                   profile={profile}
+                  preferredProvider={profile?.preferred_provider ?? null}
                   onNeedAuth={onNeedAuth}
                   onProfile={onProfile}
                   embedded
@@ -304,6 +314,7 @@ export function DayDialog({
                   tracks={day.tracks}
                   userId={userId}
                   isAdmin={isAdmin}
+                  preferredProvider={profile?.preferred_provider ?? null}
                   editingId={editingId}
                   removingId={removingId}
                   freshIds={freshIds}
@@ -312,6 +323,7 @@ export function DayDialog({
                   onRemove={(entry) => void remove(entry)}
                   onSaveOrder={saveOrder}
                   onNotify={notify}
+                  onOpenProfile={onOpenProfile}
                   onOpenCover={(entry) => {
                     if (entry.cover_url) {
                       setLightbox({ url: entry.cover_url, title: entry.title, artist: entry.artist })
@@ -323,6 +335,7 @@ export function DayDialog({
                       signedIn={!!userId}
                       isAdmin={isAdmin}
                       profile={profile}
+                      preferredProvider={profile?.preferred_provider ?? null}
                       onNeedAuth={onNeedAuth}
                       onProfile={onProfile}
                       replaceId={entry.id}

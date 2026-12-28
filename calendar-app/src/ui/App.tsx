@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import type { Session } from '@supabase/supabase-js'
-import { globalAccentStyle, seasonAccent } from '../lib/color'
+import type { Session, User } from '@supabase/supabase-js'
 import { errorMessage, rpc } from '../lib/api'
+import { consumeAuthRedirectFeedback, getEmailVerificationState } from '../lib/auth'
+import { globalAccentStyle, seasonAccent } from '../lib/color'
 import { fromHash, moscowToday, monthEnd, monthStart } from '../lib/date'
-import { configured, supabase } from '../lib/supabase'
 import { FOOTER_SOCIAL_LINKS } from '../lib/siteLinks'
+import { configured, supabase } from '../lib/supabase'
 import { buildUserCoversByDay } from '../lib/tracks'
-import type { CalendarCoverRow, CalendarDay, Profile, ThemeMode } from '../lib/types'
+import type { CalendarCoverRow, CalendarDay, MusicProviderId, Profile, ProfileTarget, ThemeMode } from '../lib/types'
 import { AdminThemes } from './AdminThemes'
 import { AuthDialog } from './AuthDialog'
 import { Calendar } from './Calendar'
 import { DayDialog } from './DayDialog'
-import { IconMail, IconMoon, IconSun, IconTelegram, IconTikTok } from './Icons'
+import { IconMail, IconMoon, IconSun, IconTelegram, IconTikTok, IconUser } from './Icons'
+import { ProfileDialog } from './ProfileDialog'
 import { ViewportScrollbar } from './ScrollArea'
 
 function initialMode(): ThemeMode {
@@ -39,12 +41,16 @@ export default function App() {
   const [activeDate, setActiveDate] = useState<string | null>(() => fromHash())
   const [mode, setMode] = useState<ThemeMode>(initialMode)
   const [session, setSession] = useState<Session | null>(null)
+  const [authUser, setAuthUser] = useState<User | null>(null)
   const [authLoading, setAuthLoading] = useState(() => Boolean(supabase))
   const [isAdmin, setIsAdmin] = useState(false)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileLoading, setProfileLoading] = useState(false)
+  const [profileVersion, setProfileVersion] = useState(0)
+  const [profileTarget, setProfileTarget] = useState<ProfileTarget | null>(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [adminOpen, setAdminOpen] = useState(false)
+  const [authAlert, setAuthAlert] = useState<{ kind: 'error' | 'info' | 'success'; message: string } | null>(null)
   const [notice, setNotice] = useState('')
   const [noticeClosing, setNoticeClosing] = useState(false)
   const noticeTimers = useRef<{ fade?: number; clear?: number }>({})
@@ -62,6 +68,14 @@ export default function App() {
       setNotice((cur) => (cur === m ? '' : cur))
       setNoticeClosing(false)
     }, 3000)
+  }, [])
+
+  const refreshAuthUser = useCallback(async () => {
+    if (!supabase) return
+    try {
+      const { data } = await supabase.auth.getUser()
+      if (data.user) setAuthUser(data.user)
+    } catch { /* keep session user fallback */ }
   }, [])
 
   const loadMonth = useCallback(async () => {
@@ -122,22 +136,40 @@ export default function App() {
     supabase.from('app_settings').select('value').eq('key', 'calendar_start_date').maybeSingle().then(({ data }) => {
       if (active && data?.value) setStartDate(data.value)
     })
+
+    void consumeAuthRedirectFeedback(supabase).then((fb) => {
+      if (!active || !fb) return
+      if (fb.kind === 'success') {
+        notify(fb.message)
+      } else {
+        setAuthAlert({ kind: fb.kind, message: fb.message })
+      }
+      void refreshAuthUser()
+    })
+
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return
       setSession(data.session)
+      setAuthUser(data.session?.user ?? null)
       setAuthLoading(false)
+      if (data.session) void refreshAuthUser()
     }).catch(() => {
       if (active) setAuthLoading(false)
     })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, next) => {
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, next) => {
       setSession(next)
+      setAuthUser(next?.user ?? null)
       setAuthLoading(false)
+      if (event === 'USER_UPDATED') {
+        void refreshAuthUser()
+      }
     })
     return () => {
       active = false
       subscription.unsubscribe()
     }
-  }, [])
+  }, [notify, refreshAuthUser])
 
   // Load calendar + authenticated user covers automatically as soon as auth state resolves,
   // and refresh automatically whenever the month or authenticated user ID changes.
@@ -166,19 +198,38 @@ export default function App() {
     rpc<boolean>('is_admin')
       .then((v) => { if (active) setIsAdmin(v === true) })
       .catch(() => { if (active) setIsAdmin(false) })
-    supabase.from('profiles').select('nickname').eq('id', userId).maybeSingle()
-      .then(
-        ({ data }) => {
-          if (!active) return
-          setProfile(data ?? { nickname: null })
-          setProfileLoading(false)
-        },
-        () => {
-          if (!active) return
-          setProfile({ nickname: null })
-          setProfileLoading(false)
-        },
-      )
+
+    const sb = supabase
+    const loadOwnProfile = async () => {
+      const full = await sb
+        .from('profiles')
+        .select('nickname, preferred_provider')
+        .eq('id', userId)
+        .maybeSingle()
+      if (!active) return
+      if (!full.error) {
+        setProfile({
+          nickname: full.data?.nickname ?? null,
+          preferred_provider: (full.data?.preferred_provider as MusicProviderId | null) ?? null,
+        })
+        setProfileLoading(false)
+        return
+      }
+      // Graceful fallback when migration #10 has not yet been applied remotely
+      const legacy = await sb
+        .from('profiles')
+        .select('nickname')
+        .eq('id', userId)
+        .maybeSingle()
+      if (!active) return
+      setProfile({ nickname: legacy.data?.nickname ?? null, preferred_provider: null })
+      setProfileLoading(false)
+    }
+    void loadOwnProfile().catch(() => {
+      if (!active) return
+      setProfile({ nickname: null, preferred_provider: null })
+      setProfileLoading(false)
+    })
     return () => { active = false }
   }, [userId])
 
@@ -233,7 +284,9 @@ export default function App() {
   // Global theme stays permanently bound to the global seasonal accent — never modified by selected day cards.
   const globalStyle = globalAccentStyle(seasonAccent(today), mode) as CSSProperties
   const todayLabel = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long' }).format(new Date())
-  const modalOpen = Boolean(selected || authOpen || adminOpen)
+  const modalOpen = Boolean(selected || authOpen || adminOpen || profileTarget)
+  const emailState = getEmailVerificationState(authUser ?? session?.user ?? null)
+  const needsAccountAttention = Boolean(session && (!profile?.nickname || (emailState.email && !emailState.verified) || emailState.pendingNewEmail))
 
   return (
     <main className="app" data-theme={mode} style={globalStyle}>
@@ -257,67 +310,77 @@ export default function App() {
             {mode === 'dark' ? <IconSun size={17} /> : <IconMoon size={17} />}
           </button>
 
-          {session && (
-            profileLoading ? (
-              <span className="user-pill is-loading" aria-live="polite" aria-label="Загрузка профиля">
-                <span className="user-dot" aria-hidden="true" />
-                <span className="user-nick">…</span>
-              </span>
-            ) : profile?.nickname ? (
-              <span className="user-pill" aria-live="polite" title={`Никнейм: ${profile.nickname}`}>
-                <span className="user-dot" aria-hidden="true" />
-                <span className="user-nick">{profile.nickname}</span>
-              </span>
-            ) : (
-              <span className="user-pill is-unset" aria-live="polite" title="Выберите никнейм при добавлении трека">
-                <span className="user-nick">Без ника</span>
-              </span>
-            )
-          )}
-
           {!authLoading && (
-            session
-              ? <button type="button" className="btn" onClick={() => supabase?.auth.signOut()}>Выйти</button>
-              : <button type="button" className="btn" onClick={() => setAuthOpen(true)}>Войти</button>
+            session ? (
+              <button
+                type="button"
+                className={`user-pill user-pill-btn ${profileLoading ? 'is-loading' : ''} ${!profile?.nickname && !profileLoading ? 'is-unset' : ''}`.trim()}
+                onClick={() => setProfileTarget({ userId: session.user.id })}
+                title={
+                  profile?.nickname
+                    ? `Открыть профиль ${profile.nickname}`
+                    : 'Открыть профиль и настройки аккаунта'
+                }
+                aria-label={
+                  profile?.nickname
+                    ? `Профиль ${profile.nickname}`
+                    : 'Открыть профиль и настройки аккаунта'
+                }
+              >
+                <span className={`user-dot ${needsAccountAttention ? 'is-warn' : ''}`.trim()} aria-hidden="true" />
+                <IconUser size={14} className="user-pill-icon" />
+                <span className="user-nick">
+                  {profileLoading ? '…' : (profile?.nickname || 'Профиль')}
+                </span>
+              </button>
+            ) : (
+              <button type="button" className="btn" onClick={() => setAuthOpen(true)}>Войти</button>
+            )
           )}
         </div>
       </header>
 
-      <section className="intro">
-        <div className="intro-copy">
-          <p className="eyebrow">Одна тема. Один новый трек.</p>
-          <h1>Музыка каждого<br /><em>декабрьского дня.</em></h1>
-          <p className="lead">Случайная тема для вашего плейлиста каждый день</p>
-        </div>
-        <div className="intro-side"><span className="today-dot" />Сегодня · {todayLabel}</div>
-      </section>
+      <div className="app-content">
+        <section className="intro">
+          <div className="intro-copy">
+            <p className="eyebrow">Одна тема. Один новый трек.</p>
+            <h1>Музыка каждого<br /><em>декабрьского дня.</em></h1>
+            <p className="lead">Случайная тема для вашего плейлиста каждый день</p>
+          </div>
+          <div className="intro-side"><span className="today-dot" />Сегодня · {todayLabel}</div>
+        </section>
 
-      {(!configured || loadError) && (
-        <div className="notice-banner" role="alert">
-          <strong>{configured ? 'Не удалось загрузить календарь' : 'Подключите Supabase, чтобы открыть календарь'}</strong>
-          <small>{configured ? loadError : 'Задайте переменные VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY и пересоберите сайт.'}</small>
-        </div>
-      )}
+        {authAlert && (
+          <div className={`notice-banner ${authAlert.kind === 'error' ? '' : 'is-info'}`.trim()} role={authAlert.kind === 'error' ? 'alert' : 'status'}>
+            <div className="notice-banner-row">
+              <strong>{authAlert.message}</strong>
+              <button type="button" className="btn ghost" onClick={() => setAuthAlert(null)}>Скрыть</button>
+            </div>
+          </div>
+        )}
 
-      <Calendar
-        month={month}
-        days={days}
-        today={today}
-        selectedDate={selected ?? activeDate}
-        mode={mode}
-        isAdmin={isAdmin}
-        canPrev={canPrev}
-        canNext={canNext}
-        onMonth={(delta) => setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1))}
-        onOpen={openDay}
-      />
+        {(!configured || loadError) && (
+          <div className="notice-banner" role="alert">
+            <strong>{configured ? 'Не удалось загрузить календарь' : 'Подключите Supabase, чтобы открыть календарь'}</strong>
+            <small>{configured ? loadError : 'Задайте переменные VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY и пересоберите сайт.'}</small>
+          </div>
+        )}
+
+        <Calendar
+          month={month}
+          days={days}
+          today={today}
+          selectedDate={selected ?? activeDate}
+          mode={mode}
+          isAdmin={isAdmin}
+          canPrev={canPrev}
+          canNext={canNext}
+          onMonth={(delta) => setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1))}
+          onOpen={openDay}
+        />
+      </div>
 
       <footer className="app-footer">
-        <div className="footer-copy">
-          <span className="footer-brand">TrackAdvent © 2026</span>
-          <span className="footer-sep" aria-hidden="true">·</span>
-          <span className="footer-tagline">Собери свой декабрь по одному треку за раз.</span>
-        </div>
         <nav className="footer-social" aria-label="Контакты и социальные сети">
           {FOOTER_SOCIAL_LINKS.map((item) => (
             <a
@@ -348,10 +411,53 @@ export default function App() {
           isAdmin={isAdmin}
           userId={userId}
           profile={profile}
+          profileVersion={profileVersion}
           onClose={closeDay}
           onNeedAuth={() => setAuthOpen(true)}
-          onProfile={(nickname) => setProfile({ nickname })}
+          onProfile={(nickname) => {
+            setProfile((prev) => ({ nickname, preferred_provider: prev?.preferred_provider ?? null }))
+            setProfileVersion((v) => v + 1)
+          }}
+          onOpenProfile={(target) => setProfileTarget(target)}
           onDayChanged={handleDayChanged}
+          notify={notify}
+        />
+      )}
+      {profileTarget && (
+        <ProfileDialog
+          key={'userId' in profileTarget ? `user:${profileTarget.userId}` : `delegated:${profileTarget.delegatedNickname.toLowerCase()}`}
+          target={profileTarget}
+          viewerUserId={userId}
+          viewerAuthUser={authUser ?? session?.user ?? null}
+          viewerProfile={profile}
+          stacked={Boolean(selected)}
+          onClose={() => setProfileTarget(null)}
+          onNeedAuth={() => setAuthOpen(true)}
+          onOpenDay={(dayDate) => {
+            setProfileTarget(null)
+            openDay(dayDate)
+          }}
+          onProfileUpdated={(next) => {
+            setProfile(next)
+            setProfileVersion((v) => v + 1)
+          }}
+          onAuthUserRefreshed={refreshAuthUser}
+          onSignedOut={() => {
+            setSession(null)
+            setAuthUser(null)
+            setProfile(null)
+            setIsAdmin(false)
+            notify('Вы вышли из аккаунта')
+          }}
+          onAccountDeleted={() => {
+            setSession(null)
+            setAuthUser(null)
+            setProfile(null)
+            setIsAdmin(false)
+            setProfileVersion((v) => v + 1)
+            void loadMonth()
+            notify('Аккаунт удалён')
+          }}
           notify={notify}
         />
       )}

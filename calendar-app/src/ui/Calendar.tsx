@@ -45,7 +45,11 @@ export function Calendar({
   const cells: (number | null)[] = [...Array(offset).fill(null), ...Array.from({ length }, (_, i) => i + 1)]
 
   const scrollRef = useRef<HTMLDivElement>(null)
-  const panGuardRef = useRef<{ startLeft: number; moved: boolean }>({ startLeft: 0, moved: false })
+  const panGuardRef = useRef<{ active: boolean; startLeft: number; moved: boolean }>({
+    active: false,
+    startLeft: 0,
+    moved: false,
+  })
   const [scrollHint, setScrollHint] = useState({ canLeft: false, canRight: false, ratio: 0, thumbRatio: 1 })
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({})
 
@@ -72,7 +76,7 @@ export function Calendar({
     if (!el) return
     updateScrollState()
     const onScroll = () => {
-      if (Math.abs(el.scrollLeft - panGuardRef.current.startLeft) > 6) {
+      if (panGuardRef.current.active && Math.abs(el.scrollLeft - panGuardRef.current.startLeft) > 6) {
         panGuardRef.current.moved = true
       }
       updateScrollState()
@@ -104,8 +108,10 @@ export function Calendar({
     if (!targetHeader) return
     const colLeft = targetHeader.offsetLeft
     const colRight = colLeft + targetHeader.offsetWidth
-    if (colLeft < el.scrollLeft + 4 || colRight > el.scrollLeft + el.clientWidth - 4) {
-      const desired = Math.min(max, Math.max(0, colLeft - targetHeader.offsetWidth * 1.1))
+    if (colLeft < el.scrollLeft - 1 || colRight > el.scrollLeft + el.clientWidth + 1) {
+      const startCol = Math.min(3, Math.max(0, col - 2))
+      const desired = Math.min(max, Math.max(0, headerCells[startCol]?.offsetLeft ?? 0))
+      panGuardRef.current = { active: false, startLeft: desired, moved: false }
       el.scrollTo({ left: desired, behavior: 'smooth' })
     }
   }, [focusDate, y, m])
@@ -114,22 +120,32 @@ export function Calendar({
     const el = scrollRef.current
     if (!el) return
     if (e.pointerType === 'mouse' && e.button !== 0) return
-    panGuardRef.current = { startLeft: el.scrollLeft, moved: false }
+    panGuardRef.current = { active: true, startLeft: el.scrollLeft, moved: false }
   }
 
   function handleDayClick(date: string) {
     if (panGuardRef.current.moved) {
-      panGuardRef.current.moved = false
+      panGuardRef.current = { active: false, startLeft: scrollRef.current?.scrollLeft ?? 0, moved: false }
       return
     }
+    panGuardRef.current.active = false
     onOpen(date)
   }
 
   function scrollColumns(direction: -1 | 1) {
     const el = scrollRef.current
     if (!el) return
-    const step = Math.max(120, el.clientWidth * 0.72) * direction
-    el.scrollBy({ left: step, behavior: 'smooth' })
+    const max = Math.max(0, el.scrollWidth - el.clientWidth)
+    const headerCells = el.querySelectorAll<HTMLElement>('.weekday')
+    const colStep = headerCells.length >= 2
+      ? headerCells[1].offsetLeft - headerCells[0].offsetLeft
+      : el.clientWidth / 4
+    const target = Math.min(
+      max,
+      Math.max(0, Math.round((el.scrollLeft + colStep * 3 * direction) / colStep) * colStep),
+    )
+    panGuardRef.current = { active: false, startLeft: target, moved: false }
+    el.scrollTo({ left: target, behavior: 'smooth' })
   }
 
   const isScrollableMobile = scrollHint.thumbRatio < 0.98

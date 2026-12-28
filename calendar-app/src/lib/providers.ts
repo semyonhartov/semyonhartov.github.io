@@ -26,6 +26,21 @@ export const PROVIDER_META: Record<MusicProviderId, ProviderMeta> = {
   tidal: { id: 'tidal', label: 'TIDAL', shortLabel: 'TIDAL', badgeClass: 'is-tidal' },
 }
 
+/** Providers actually integrated for TrackAdvent search, URL resolution, and preferred-platform defaults. */
+export const INTEGRATED_PREFERRED_PROVIDERS: readonly MusicProviderId[] = [
+  'yandex_music',
+  'apple_music',
+  'youtube',
+  'spotify',
+  'soundcloud',
+] as const
+
+export function isUsablePlatformLink(link: ExternalMusicLink | null | undefined): link is ExternalMusicLink {
+  if (!link || !link.url?.trim()) return false
+  if (link.link_type === 'search' || link.verification_status === 'search_shortcut') return false
+  return /^https:\/\//i.test(link.url.trim())
+}
+
 export function getProviderMeta(id: string | null | undefined): ProviderMeta {
   if (id && id in PROVIDER_META) return PROVIDER_META[id as MusicProviderId]
   return { id: 'yandex_music', label: 'Ссылка', shortLabel: 'Ссылка', badgeClass: '' }
@@ -498,4 +513,50 @@ export function switchPrimaryLink(
   const nextPrimary = additional[idx]
   const nextAdditional = deduplicateAdditionalLinks(nextPrimary, [primary, ...additional.filter((_, i) => i !== idx)])
   return { primary: nextPrimary, additional: nextAdditional }
+}
+
+/**
+ * Selects the default primary + additional links when picking a unified search result,
+ * preferring the authenticated user's configured music platform whenever a usable destination exists.
+ * Never selects a platform missing from `result.available_links` and never alters the user's saved preference.
+ */
+export function pickPreferredResultLinks(
+  result: Pick<
+    UnifiedMusicResult,
+    'primary_provider' | 'primary_external_id' | 'primary_url' | 'link_type' | 'video_classification' | 'available_links' | 'additional_links'
+  >,
+  preferredProvider?: MusicProviderId | null,
+): { primary: ExternalMusicLink; additional: ExternalMusicLink[] } {
+  const fallbackPrimary: ExternalMusicLink = result.available_links[0] ?? {
+    provider: result.primary_provider,
+    external_id: result.primary_external_id,
+    url: result.primary_url,
+    link_type: result.link_type,
+    verification_status: 'verified',
+    video_classification: result.video_classification ?? null,
+  }
+  const rest = result.available_links.length > 1 ? result.available_links.slice(1) : result.additional_links
+  if (!preferredProvider || fallbackPrimary.provider === preferredProvider) {
+    return { primary: fallbackPrimary, additional: deduplicateAdditionalLinks(fallbackPrimary, rest) }
+  }
+  const preferred = rest.find((l) => l.provider === preferredProvider && isUsablePlatformLink(l))
+  if (!preferred) {
+    return { primary: fallbackPrimary, additional: deduplicateAdditionalLinks(fallbackPrimary, rest) }
+  }
+  return switchPrimaryLink(fallbackPrimary, rest, preferred.url)
+}
+
+/**
+ * Resolves outbound display links for a saved publication, promoting a usable destination matching
+ * the signed-in viewer's `preferredProvider` while keeping every other platform link clickable.
+ */
+export function resolveOutboundEntryLinks(
+  entry: Pick<Track, 'source' | 'external_url' | 'primary_external_id' | 'link_type' | 'kind' | 'release_type' | 'additional_links'>,
+  preferredProvider?: MusicProviderId | null,
+): { primary: ExternalMusicLink; additional: ExternalMusicLink[] } {
+  const base = collectEntryLinks(entry)
+  if (!preferredProvider || base.primary.provider === preferredProvider) return base
+  const preferred = base.additional.find((l) => l.provider === preferredProvider && isUsablePlatformLink(l))
+  if (!preferred) return base
+  return switchPrimaryLink(base.primary, base.additional, preferred.url)
 }

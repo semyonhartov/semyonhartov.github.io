@@ -11,12 +11,14 @@ import {
   isUrlLike,
   normalizeInputUrl,
   parseClientAdditionalLink,
+  pickPreferredResultLinks,
   summarizeProviderStatuses,
   switchPrimaryLink,
   videoBadgeLabel,
   type EntityFilter,
   type SourceFilter,
 } from '../lib/providers'
+import { validateNicknameClient } from '../lib/nickname'
 import { formatReleaseDate, formatTrackCount, releaseBadgeLabel } from '../lib/tracks'
 import type {
   AlbumMeta,
@@ -41,6 +43,7 @@ interface Props {
   signedIn: boolean
   isAdmin?: boolean
   profile: Profile | null
+  preferredProvider?: MusicProviderId | null
   onNeedAuth: () => void
   onProfile: (nickname: string) => void
   onPublished: (info: { id?: string; kind: EntryKind; linksOnly?: boolean }) => void
@@ -321,6 +324,7 @@ export function TrackAdder({
   signedIn,
   isAdmin = false,
   profile,
+  preferredProvider = null,
   onNeedAuth,
   onProfile,
   onPublished,
@@ -329,15 +333,19 @@ export function TrackAdder({
   onCancel,
   embedded = false,
 }: Props) {
+  const effectivePreferred = preferredProvider ?? profile?.preferred_provider ?? null
   const [input, setInput] = useState('')
   const [nick, setNick] = useState('')
   const [busy, setBusy] = useState(false)
   const [searching, setSearching] = useState(false)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState('')
 
   // Unified search state
   const [results, setResults] = useState<UnifiedMusicResult[]>([])
   const [providerStatuses, setProviderStatuses] = useState<ProviderSearchStatus[]>([])
+  const [nextCursors, setNextCursors] = useState<Partial<Record<MusicProviderId, string>>>({})
+  const [visibleCount, setVisibleCount] = useState(20)
   const [searchedQuery, setSearchedQuery] = useState('')
   const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [entityFilter, setEntityFilter] = useState<EntityFilter>('all')
@@ -385,6 +393,8 @@ export function TrackAdder({
   const resetAll = () => {
     setResults([])
     setProviderStatuses([])
+    setNextCursors({})
+    setVisibleCount(20)
     setSearchedQuery('')
     setSourceFilter('all')
     setEntityFilter('all')
@@ -418,6 +428,8 @@ export function TrackAdder({
       if (reqId !== searchReqRef.current) return
       setResults(resp.results ?? [])
       setProviderStatuses(resp.providers ?? [])
+      setNextCursors(resp.next_cursors ?? {})
+      setVisibleCount(20)
       setSearchedQuery(q)
       setSourceFilter('all')
       setEntityFilter('all')
@@ -434,6 +446,55 @@ export function TrackAdder({
       if (reqId === searchReqRef.current) setSearching(false)
     }
   }, [])
+
+  const loadMoreResults = useCallback(async () => {
+    if (!searchedQuery || loadingMore) return
+    const activeCursors: Partial<Record<MusicProviderId, string>> = {}
+    const targetProviders: MusicProviderId[] = []
+    for (const [prov, cursor] of Object.entries(nextCursors) as [MusicProviderId, string | undefined][]) {
+      if (!cursor) continue
+      if (sourceFilter !== 'all' && prov !== sourceFilter) continue
+      activeCursors[prov] = cursor
+      targetProviders.push(prov)
+    }
+    if (!targetProviders.length) return
+
+    const reqId = searchReqRef.current
+    setLoadingMore(true)
+    setError('')
+    try {
+      const resp = await invokeFn<UnifiedSearchResponse>('music-search', {
+        query: searchedQuery,
+        providers: targetProviders,
+        cursors: activeCursors,
+      })
+      if (reqId !== searchReqRef.current) return
+      setResults((prev) => {
+        const seenKeys = new Set(prev.map((x) => `${x.entity_type}:${x.primary_url.toLowerCase()}`))
+        const added = (resp.results ?? []).filter((x) => {
+          const k = `${x.entity_type}:${x.primary_url.toLowerCase()}`
+          if (seenKeys.has(k)) return false
+          seenKeys.add(k)
+          return true
+        })
+        return [...prev, ...added]
+      })
+      setNextCursors((prev) => {
+        const updated = { ...prev }
+        for (const p of targetProviders) {
+          const next = resp.next_cursors?.[p]
+          if (next) updated[p] = next
+          else delete updated[p]
+        }
+        return updated
+      })
+      setVisibleCount((v) => v + 25)
+    } catch (e) {
+      if (reqId === searchReqRef.current) setError(errorMessage(e))
+    } finally {
+      if (reqId === searchReqRef.current) setLoadingMore(false)
+    }
+  }, [searchedQuery, loadingMore, nextCursors, sourceFilter])
 
   // Debounced automatic multi-platform search when typing a track/artist/album query (protects quotas!)
   useEffect(() => {
@@ -460,10 +521,14 @@ export function TrackAdder({
 
   async function saveNick(e: FormEvent) {
     e.preventDefault()
-    const trimmed = nick.trim()
+    const check = validateNicknameClient(nick)
+    if (!check.ok) {
+      setError(check.error)
+      return
+    }
     await runBusy(async () => {
-      await rpc('set_nickname', { p_nickname: trimmed })
-      onProfile(trimmed)
+      await rpc('set_nickname', { p_nickname: check.value })
+      onProfile(check.value)
     })
   }
 
@@ -559,21 +624,14 @@ export function TrackAdder({
 
   async function selectUnifiedResult(r: UnifiedMusicResult) {
     setError('')
+    const preferredLinks = pickPreferredResultLinks(r, effectivePreferred)
     if (r.entity_type === 'album' || r.link_type === 'album') {
       // Load authoritative release metadata (distinguishes singles vs full albums and loads tracklists) while keeping search results open
-      await resolveDirectUrl(r.primary_url, r.additional_links, {
+      await resolveDirectUrl(preferredLinks.primary.url, preferredLinks.additional, {
         mbReleaseId: r.musicbrainz_release_id,
         keepResults: true,
       })
       return
-    }
-    const primaryLink: ExternalMusicLink = r.available_links[0] ?? {
-      provider: r.primary_provider,
-      external_id: r.primary_external_id,
-      url: r.primary_url,
-      link_type: r.link_type,
-      verification_status: 'verified',
-      video_classification: r.video_classification ?? null,
     }
     setDraft({
       kind: 'track',
@@ -588,8 +646,8 @@ export function TrackAdder({
       isrc: r.isrc,
       mbRecordingId: r.musicbrainz_recording_id,
       mbReleaseId: r.musicbrainz_release_id,
-      primaryLink,
-      additionalLinks: deduplicateAdditionalLinks(primaryLink, r.additional_links),
+      primaryLink: preferredLinks.primary,
+      additionalLinks: preferredLinks.additional,
       albumMeta: null,
     })
   }
@@ -707,11 +765,11 @@ export function TrackAdder({
 
   if (!profile?.nickname && !(isAdmin && onBehalf)) {
     return (
-      <form className={wrapperClass} onSubmit={saveNick}>
+      <form className={wrapperClass} onSubmit={saveNick} noValidate>
         {!embedded && <Heading onCancel={onCancel} />}
         <label className="field">
-          <span>Выберите никнейм (3–20 букв, цифр или _)</span>
-          <input value={nick} onChange={(e) => setNick(e.target.value)} minLength={3} maxLength={20} required />
+          <span>Выберите никнейм (3–24 буквы, цифры или одиночные _)</span>
+          <input value={nick} onChange={(e) => { setNick(e.target.value); setError('') }} minLength={3} maxLength={24} required />
         </label>
         <Expandable open={Boolean(error)}>
           {error ? <p className="alert" role="alert">{error}</p> : null}
@@ -726,6 +784,11 @@ export function TrackAdder({
   const isLoading = busy || searching
   const looksUrl = isUrlLike(input)
   const hasAppleInResults = results.some((r) => r.primary_provider === 'apple_music' || r.available_links.some((l) => l.provider === 'apple_music'))
+  const visibleResults = filteredResults.slice(0, visibleCount)
+  const remainingLocal = Math.max(0, filteredResults.length - visibleResults.length)
+  const canLoadMoreRemote = Object.entries(nextCursors).some(
+    ([prov, cur]) => Boolean(cur) && (sourceFilter === 'all' || prov === sourceFilter),
+  )
 
   return (
     <div className={wrapperClass}>
@@ -887,14 +950,37 @@ export function TrackAdder({
             )}
 
             <ScrollArea className="pick-scroll" viewportClassName="pick-list">
-              {filteredResults.length > 0 ? (
-                filteredResults.map((r) => (
+              {visibleResults.length > 0 ? (
+                visibleResults.map((r) => (
                   <UnifiedResultRow key={r.id} r={r} onSelect={() => void selectUnifiedResult(r)} />
                 ))
               ) : (
                 <p className="muted small empty-filter-msg">Нет результатов для выбранного фильтра.</p>
               )}
             </ScrollArea>
+
+            {(remainingLocal > 0 || canLoadMoreRemote) && (
+              <div className="search-load-more-row">
+                {remainingLocal > 0 ? (
+                  <button
+                    type="button"
+                    className="group-toggle-btn is-collapsed"
+                    onClick={() => setVisibleCount((v) => v + 25)}
+                  >
+                    Показать ещё (осталось {remainingLocal})
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="group-toggle-btn is-collapsed"
+                    disabled={loadingMore}
+                    onClick={() => void loadMoreResults()}
+                  >
+                    {loadingMore ? 'Загружаем ещё…' : 'Загрузить ещё результаты'}
+                  </button>
+                )}
+              </div>
+            )}
 
             {hasAppleInResults && (
               <p className="attribution-note muted">Результаты Apple предоставлены Apple iTunes Search API.</p>
