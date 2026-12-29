@@ -1,7 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { isSupabaseConfigured, supabaseClient } from '../../../../shared/auth/supabaseClient'
 
-const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env
-const url = env?.VITE_SUPABASE_URL
-const key = env?.VITE_SUPABASE_ANON_KEY
-export const configured = Boolean(url && key)
-export const supabase = configured ? createClient(url!, key!) : null
+export const configured = isSupabaseConfigured
+export const supabase = supabaseClient

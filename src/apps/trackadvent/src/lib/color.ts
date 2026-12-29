@@ -7,7 +7,7 @@ import {
 } from '@material/material-color-utilities'
 import type { ThemeMode } from './types'
 
-const SEASON = { winter: '#4f98bf', spring: '#4f9a6b', summer: '#c27a2c', autumn: '#b86a52' }
+const SEASON = { winter: '#0284c7', spring: '#22c55e', summer: '#14b8a6', autumn: '#ea580c' }
 
 export function seasonAccent(date: string): string {
   const m = Number(date.slice(5, 7))

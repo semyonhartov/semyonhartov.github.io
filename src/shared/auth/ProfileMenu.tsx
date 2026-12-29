@@ -112,12 +112,19 @@ export function ProfileMenu() {
         setOpen(false);
       }
     };
+    const handleWindowBlur = () => {
+      if (document.activeElement?.tagName === 'IFRAME') {
+        setOpen(false);
+      }
+    };
 
     document.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('blur', handleWindowBlur);
     return () => {
       document.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('blur', handleWindowBlur);
     };
   }, [open]);
 

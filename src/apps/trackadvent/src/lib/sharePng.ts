@@ -30,8 +30,8 @@ export const MIN_USER_GROUP_EXPORT_WIDTH = 340
 const DEFAULT_EXPORT_SCALE = 3
 const MAX_CANVAS_DIMENSION = 14_400
 
-const FONT_DISPLAY = "'Unbounded', 'Onest', system-ui, -apple-system, sans-serif"
-const FONT_BODY = "'Onest', system-ui, -apple-system, sans-serif"
+const FONT_DISPLAY = "'Unbounded', 'Google Sans', system-ui, -apple-system, sans-serif"
+const FONT_BODY = "'Google Sans', system-ui, -apple-system, sans-serif"
 
 export type TextMeasurer = (text: string, font: string, letterSpacingPx?: number) => number
 
@@ -737,9 +737,9 @@ async function ensureExportFontsLoaded(): Promise<void> {
     await Promise.allSettled([
       document.fonts.load(`600 24px 'Unbounded'`, 'Музыка TrackAdvent'),
       document.fonts.load(`700 13px 'Unbounded'`, 't. trackadvent'),
-      document.fonts.load(`400 15.5px 'Onest'`, 'Музыка каждого дня'),
-      document.fonts.load(`600 15px 'Onest'`, 'Альбом треков'),
-      document.fonts.load(`700 17px 'Onest'`, 'Публикации'),
+      document.fonts.load(`400 15.5px 'Google Sans'`, 'Музыка каждого дня'),
+      document.fonts.load(`600 15px 'Google Sans'`, 'Альбом треков'),
+      document.fonts.load(`700 17px 'Google Sans'`, 'Публикации'),
     ])
     await document.fonts.ready
   } catch {
@@ -1025,7 +1025,7 @@ export async function renderDayCardPngBlob(data: DayCardExportData): Promise<Blo
     ctx.fillText(ln, plan.titleX, plan.titleY + i * plan.titleLineHeight + plan.titleLineHeight * 0.52)
   }
 
-  // 5) Full-width day description (`Onest`, wrapping edge-to-edge with zero download button gap)
+  // 5) Full-width day description (`Google Sans`, wrapping edge-to-edge with zero download button gap)
   if (plan.descriptionLines.length > 0) {
     setCanvasFont(ctx, plan.descriptionFont, 0)
     ctx.fillStyle = palette.onSurfaceVariant

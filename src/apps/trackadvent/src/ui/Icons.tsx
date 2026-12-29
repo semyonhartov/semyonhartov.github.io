@@ -1,6 +1,34 @@
-import type { SVGProps } from 'react'
+import type { CSSProperties, SVGProps } from 'react'
 
 type IconProps = SVGProps<SVGSVGElement> & { size?: number }
+
+function MsIcon({
+  name,
+  size = 16,
+  filled = false,
+  className,
+}: {
+  name: string
+  size?: number
+  filled?: boolean
+  className?: string
+}) {
+  const style = {
+    fontSize: `${size}px`,
+    '--ms-fill': filled ? 1 : 0,
+    '--ms-opsz': size <= 20 ? 20 : 24,
+  } as CSSProperties
+
+  return (
+    <span
+      aria-hidden="true"
+      className={['material-symbols-rounded', 'ui-icon', className].filter(Boolean).join(' ')}
+      style={style}
+    >
+      {name}
+    </span>
+  )
+}
 
 function Svg({ size = 16, children, className, ...rest }: IconProps) {
   return (
@@ -23,272 +51,112 @@ function Svg({ size = 16, children, className, ...rest }: IconProps) {
   )
 }
 
-export function IconDownload(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M12 3v12" />
-      <path d="m7 10 5 5 5-5" />
-      <path d="M5 20h14" />
-    </Svg>
-  )
+export function IconDownload({ size = 16, className }: IconProps) {
+  return <MsIcon name="download" size={size} className={className} />
 }
 
-export function IconEdit(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M12 20h9" />
-      <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
-    </Svg>
-  )
+export function IconEdit({ size = 16, className }: IconProps) {
+  return <MsIcon name="edit" size={size} className={className} />
 }
 
-export function IconTrash(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M3 6h18" />
-      <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
-      <path d="M19 6v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-      <path d="M10 11v6" />
-      <path d="M14 11v6" />
-    </Svg>
-  )
+export function IconTrash({ size = 16, className }: IconProps) {
+  return <MsIcon name="delete" size={size} className={className} />
 }
 
-export function IconHeart({ filled = false, ...props }: IconProps & { filled?: boolean }) {
-  return (
-    <Svg {...props} fill={filled ? 'currentColor' : 'none'}>
-      <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
-    </Svg>
-  )
+export function IconHeart({ filled = false, size = 16, className }: IconProps & { filled?: boolean }) {
+  return <MsIcon name="favorite" size={size} filled={filled} className={className} />
 }
 
-export function IconReorder(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="m17 4 3 3-3 3" />
-      <path d="M20 7H10" />
-      <path d="m7 20-3-3 3-3" />
-      <path d="M4 17h10" />
-      <path d="M4 12h16" />
-    </Svg>
-  )
+export function IconReorder({ size = 16, className }: IconProps) {
+  return <MsIcon name="swap_vert" size={size} className={className} />
 }
 
-export function IconGrip(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <circle cx="9" cy="6" r="1.15" fill="currentColor" stroke="none" />
-      <circle cx="15" cy="6" r="1.15" fill="currentColor" stroke="none" />
-      <circle cx="9" cy="12" r="1.15" fill="currentColor" stroke="none" />
-      <circle cx="15" cy="12" r="1.15" fill="currentColor" stroke="none" />
-      <circle cx="9" cy="18" r="1.15" fill="currentColor" stroke="none" />
-      <circle cx="15" cy="18" r="1.15" fill="currentColor" stroke="none" />
-    </Svg>
-  )
+export function IconGrip({ size = 16, className }: IconProps) {
+  return <MsIcon name="drag_indicator" size={size} className={className} />
 }
 
-export function IconArrowUp(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M12 19V5" />
-      <path d="m6 11 6-6 6 6" />
-    </Svg>
-  )
+export function IconArrowUp({ size = 16, className }: IconProps) {
+  return <MsIcon name="arrow_upward" size={size} className={className} />
 }
 
-export function IconArrowDown(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M12 5v14" />
-      <path d="m6 13 6 6 6-6" />
-    </Svg>
-  )
+export function IconArrowDown({ size = 16, className }: IconProps) {
+  return <MsIcon name="arrow_downward" size={size} className={className} />
 }
 
-export function IconArrowLeft(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M19 12H5" />
-      <path d="m12 19-7-7 7-7" />
-    </Svg>
-  )
+export function IconArrowLeft({ size = 16, className }: IconProps) {
+  return <MsIcon name="arrow_back" size={size} className={className} />
 }
 
-export function IconArrowRight(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M5 12h14" />
-      <path d="m12 5 7 7-7 7" />
-    </Svg>
-  )
+export function IconArrowRight({ size = 16, className }: IconProps) {
+  return <MsIcon name="arrow_forward" size={size} className={className} />
 }
 
-export function IconCheck(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M20 6 9 17l-5-5" />
-    </Svg>
-  )
+export function IconCheck({ size = 16, className }: IconProps) {
+  return <MsIcon name="check" size={size} className={className} />
 }
 
-export function IconClose(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M18 6 6 18" />
-      <path d="m6 6 12 12" />
-    </Svg>
-  )
+export function IconClose({ size = 16, className }: IconProps) {
+  return <MsIcon name="close" size={size} className={className} />
 }
 
-export function IconExternal(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M7 17 17 7" />
-      <path d="M8 7h9v9" />
-    </Svg>
-  )
+export function IconExternal({ size = 16, className }: IconProps) {
+  return <MsIcon name="open_in_new" size={size} className={className} />
 }
 
-export function IconZoom(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M15 3h6v6" />
-      <path d="M9 21H3v-6" />
-      <path d="M21 3l-7 7" />
-      <path d="M3 21l7-7" />
-    </Svg>
-  )
+export function IconZoom({ size = 16, className }: IconProps) {
+  return <MsIcon name="open_in_full" size={size} className={className} />
 }
 
-export function IconChevronDown(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="m6 9 6 6 6-6" />
-    </Svg>
-  )
+export function IconChevronDown({ size = 16, className }: IconProps) {
+  return <MsIcon name="expand_more" size={size} className={className} />
 }
 
-export function IconSun(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <circle cx="12" cy="12" r="4" />
-      <path d="M12 2v2" />
-      <path d="M12 20v2" />
-      <path d="m4.93 4.93 1.41 1.41" />
-      <path d="m17.66 17.66 1.41 1.41" />
-      <path d="M2 12h2" />
-      <path d="M20 12h2" />
-      <path d="m6.34 17.66-1.41 1.41" />
-      <path d="m19.07 4.93-1.41 1.41" />
-    </Svg>
-  )
+export function IconSun({ size = 16, className }: IconProps) {
+  return <MsIcon name="light_mode" size={size} className={className} />
 }
 
-export function IconMoon(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-    </Svg>
-  )
+export function IconMoon({ size = 16, className }: IconProps) {
+  return <MsIcon name="dark_mode" size={size} className={className} />
 }
 
-export function IconLock(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <rect width="14" height="10" x="5" y="11" rx="2" />
-      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-    </Svg>
-  )
+export function IconLock({ size = 16, className }: IconProps) {
+  return <MsIcon name="lock" size={size} className={className} />
 }
 
-export function IconMusic(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M9 18V5l12-2v13" />
-      <circle cx="6" cy="18" r="3" />
-      <circle cx="18" cy="16" r="3" />
-    </Svg>
-  )
+export function IconMusic({ size = 16, className }: IconProps) {
+  return <MsIcon name="music_note" size={size} className={className} />
 }
 
-export function IconDisc(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <circle cx="12" cy="12" r="9" />
-      <circle cx="12" cy="12" r="2.5" />
-    </Svg>
-  )
+export function IconDisc({ size = 16, className }: IconProps) {
+  return <MsIcon name="album" size={size} className={className} />
 }
 
-export function IconSliders(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M4 21v-7" />
-      <path d="M4 10V3" />
-      <path d="M12 21v-9" />
-      <path d="M12 8V3" />
-      <path d="M20 21v-5" />
-      <path d="M20 12V3" />
-      <path d="M2 14h4" />
-      <path d="M10 8h4" />
-      <path d="M18 16h4" />
-    </Svg>
-  )
+export function IconSliders({ size = 16, className }: IconProps) {
+  return <MsIcon name="tune" size={size} className={className} />
 }
 
-export function IconSparkle(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="m12 3 1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3Z" />
-    </Svg>
-  )
+export function IconSparkle({ size = 16, className }: IconProps) {
+  return <MsIcon name="auto_awesome" size={size} className={className} />
 }
 
-export function IconListMusic(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M21 15V6" />
-      <path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />
-      <path d="M12 12H3" />
-      <path d="M16 6H3" />
-      <path d="M12 18H3" />
-    </Svg>
-  )
+export function IconListMusic({ size = 16, className }: IconProps) {
+  return <MsIcon name="queue_music" size={size} className={className} />
 }
 
-export function IconSearch(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <circle cx="11" cy="11" r="7" />
-      <path d="m20 20-3.5-3.5" />
-    </Svg>
-  )
+export function IconSearch({ size = 16, className }: IconProps) {
+  return <MsIcon name="search" size={size} className={className} />
 }
 
-export function IconLink(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-      <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-    </Svg>
-  )
+export function IconLink({ size = 16, className }: IconProps) {
+  return <MsIcon name="link" size={size} className={className} />
 }
 
-export function IconPlus(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M12 5v14" />
-      <path d="M5 12h14" />
-    </Svg>
-  )
+export function IconPlus({ size = 16, className }: IconProps) {
+  return <MsIcon name="add" size={size} className={className} />
 }
 
-export function IconPlay(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <polygon points="7 5 19 12 7 19 7 5" fill="currentColor" stroke="none" />
-    </Svg>
-  )
+export function IconPlay({ size = 16, className }: IconProps) {
+  return <MsIcon name="play_arrow" size={size} filled className={className} />
 }
 
 export function IconTikTok({ size = 16, className, ...rest }: IconProps) {
@@ -334,21 +202,10 @@ export function IconMail(props: IconProps) {
   )
 }
 
-export function IconUser(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <circle cx="12" cy="8" r="4" />
-      <path d="M5 20a7 7 0 0 1 14 0" />
-    </Svg>
-  )
+export function IconUser({ size = 16, className }: IconProps) {
+  return <MsIcon name="person" size={size} className={className} />
 }
 
-export function IconLogOut(props: IconProps) {
-  return (
-    <Svg {...props}>
-      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-      <path d="m16 17 5-5-5-5" />
-      <path d="M21 12H9" />
-    </Svg>
-  )
+export function IconLogOut({ size = 16, className }: IconProps) {
+  return <MsIcon name="logout" size={size} className={className} />
 }

@@ -6,10 +6,11 @@ import { Icon } from './Icon';
 export interface SubprojectShellProps {
   title?: string;
   badge?: string;
+  actions?: ReactNode;
   children: ReactNode;
 }
 
-export function SubprojectShell({ title, badge, children }: SubprojectShellProps) {
+export function SubprojectShell({ title, badge, actions, children }: SubprojectShellProps) {
   return (
     <div className="flex min-h-[100dvh] flex-col bg-surface text-on-surface">
       <header className="sticky top-0 z-30 border-b border-outline-variant bg-surface-container-low">
@@ -37,7 +38,8 @@ export function SubprojectShell({ title, badge, children }: SubprojectShellProps
             )}
           </div>
 
-          <div className="shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
+            {actions}
             <ProfileMenu />
           </div>
         </div>

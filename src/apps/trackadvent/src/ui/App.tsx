@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
 import { errorMessage, rpc } from '../lib/api'
 import { consumeAuthRedirectFeedback, getEmailVerificationState } from '../lib/auth'
@@ -31,7 +31,24 @@ function initialMode(): ThemeMode {
   return 'light'
 }
 
-export default function App() {
+export interface TrackAdventAppProps {
+  externalMode?: ThemeMode
+  externalIsAdmin?: boolean
+  externalProfileKey?: string
+  onExternalNeedAuth?: () => void
+  onExternalProfileUpdated?: () => void
+  renderShell?: (slot: { actions: ReactNode; children: ReactNode }) => ReactNode
+}
+
+export default function App({
+  externalMode,
+  externalIsAdmin,
+  externalProfileKey,
+  onExternalNeedAuth,
+  onExternalProfileUpdated,
+  renderShell,
+}: TrackAdventAppProps = {}) {
+  const shellIntegrated = Boolean(renderShell)
   const today = moscowToday()
   const [month, setMonth] = useState(() => { const [y, m] = today.split('-').map(Number); return new Date(y, m - 1, 1) })
   const [startDate, setStartDate] = useState('2026-12-01')
@@ -47,6 +64,8 @@ export default function App() {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [profileLoading, setProfileLoading] = useState(false)
   const [profileVersion, setProfileVersion] = useState(0)
+  const [externalRefreshTick, setExternalRefreshTick] = useState(0)
+  const prevExternalProfileKeyRef = useRef<string | undefined>(externalProfileKey)
   const [profileTarget, setProfileTarget] = useState<ProfileTarget | null>(null)
   const [authOpen, setAuthOpen] = useState(false)
   const [adminOpen, setAdminOpen] = useState(false)
@@ -187,6 +206,15 @@ export default function App() {
   }, [authLoading, loadMonth, userId])
 
   useEffect(() => {
+    if (externalProfileKey === undefined) return
+    if (prevExternalProfileKeyRef.current !== externalProfileKey) {
+      prevExternalProfileKeyRef.current = externalProfileKey
+      setExternalRefreshTick((v) => v + 1)
+      setProfileVersion((v) => v + 1)
+    }
+  }, [externalProfileKey])
+
+  useEffect(() => {
     if (!supabase || !userId) {
       setIsAdmin(false)
       setProfile(null)
@@ -231,7 +259,7 @@ export default function App() {
       setProfileLoading(false)
     })
     return () => { active = false }
-  }, [userId])
+  }, [userId, externalRefreshTick])
 
   useEffect(() => {
     const onHash = () => {
@@ -252,8 +280,18 @@ export default function App() {
       window.parent.document.documentElement.style.colorScheme = next
     } catch { /* ignore */ }
   }
+  const effectiveMode: ThemeMode = externalMode ?? mode
+  const effectiveIsAdmin = isAdmin || Boolean(externalIsAdmin)
+  const handleNeedAuth = useCallback(() => {
+    if (onExternalNeedAuth) {
+      onExternalNeedAuth()
+    } else {
+      setAuthOpen(true)
+    }
+  }, [onExternalNeedAuth])
+
   const openDay = (date: string) => {
-    if (date > today && !isAdmin) { notify('Этот день ещё закрыт'); return }
+    if (date > today && !effectiveIsAdmin) { notify('Этот день ещё закрыт'); return }
     history.replaceState(null, '', `#/day/${date}`)
     setActiveDate(date)
     setSelected(date)
@@ -280,65 +318,71 @@ export default function App() {
 
   const key = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   const canPrev = key(month) > startDate.slice(0, 7)
-  const canNext = isAdmin || key(month) < today.slice(0, 7)
+  const canNext = effectiveIsAdmin || key(month) < today.slice(0, 7)
   // Global theme stays permanently bound to the global seasonal accent — never modified by selected day cards.
-  const globalStyle = globalAccentStyle(seasonAccent(today), mode) as CSSProperties
+  const globalStyle = shellIntegrated ? undefined : (globalAccentStyle(seasonAccent(today), effectiveMode) as CSSProperties)
   const todayLabel = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long' }).format(new Date())
   const modalOpen = Boolean(selected || authOpen || adminOpen || profileTarget)
   const emailState = getEmailVerificationState(authUser ?? session?.user ?? null)
   const needsAccountAttention = Boolean(session && (!profile?.nickname || (emailState.email && !emailState.verified) || emailState.pendingNewEmail))
 
-  return (
-    <main className="app" data-theme={mode} style={globalStyle}>
+  const mainContent = (
+    <main
+      className={shellIntegrated ? 'app is-shell-integrated' : 'app'}
+      data-theme={effectiveMode}
+      style={globalStyle}
+    >
       <ViewportScrollbar suppressed={modalOpen} />
 
-      <header className="topbar">
-        <a className="wordmark" href="/" aria-label="На главный сайт">
-          <span className="mark">t.</span>
-          <span className="wordmark-text">trackadvent</span>
-        </a>
-        <div className="top-actions">
-          <a className="btn ghost hide-sm" href="/">На основной сайт</a>
-          {isAdmin && <button type="button" className="btn" onClick={() => setAdminOpen(true)}>Темы</button>}
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={toggleMode}
-            title={mode === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
-            aria-label={mode === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
-          >
-            {mode === 'dark' ? <IconSun size={17} /> : <IconMoon size={17} />}
-          </button>
+      {!shellIntegrated && (
+        <header className="topbar">
+          <a className="wordmark" href="/" aria-label="На главный сайт">
+            <span className="mark">t.</span>
+            <span className="wordmark-text">trackadvent</span>
+          </a>
+          <div className="top-actions">
+            <a className="btn ghost hide-sm" href="/">На основной сайт</a>
+            {effectiveIsAdmin && <button type="button" className="btn" onClick={() => setAdminOpen(true)}>Темы</button>}
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={toggleMode}
+              title={effectiveMode === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
+              aria-label={effectiveMode === 'dark' ? 'Включить светлую тему' : 'Включить тёмную тему'}
+            >
+              {effectiveMode === 'dark' ? <IconSun size={17} /> : <IconMoon size={17} />}
+            </button>
 
-          {!authLoading && (
-            session ? (
-              <button
-                type="button"
-                className={`user-pill user-pill-btn ${profileLoading ? 'is-loading' : ''} ${!profile?.nickname && !profileLoading ? 'is-unset' : ''}`.trim()}
-                onClick={() => setProfileTarget({ userId: session.user.id })}
-                title={
-                  profile?.nickname
-                    ? `Открыть профиль ${profile.nickname}`
-                    : 'Открыть профиль и настройки аккаунта'
-                }
-                aria-label={
-                  profile?.nickname
-                    ? `Профиль ${profile.nickname}`
-                    : 'Открыть профиль и настройки аккаунта'
-                }
-              >
-                <span className={`user-dot ${needsAccountAttention ? 'is-warn' : ''}`.trim()} aria-hidden="true" />
-                <IconUser size={14} className="user-pill-icon" />
-                <span className="user-nick">
-                  {profileLoading ? '…' : (profile?.nickname || 'Профиль')}
-                </span>
-              </button>
-            ) : (
-              <button type="button" className="btn" onClick={() => setAuthOpen(true)}>Войти</button>
-            )
-          )}
-        </div>
-      </header>
+            {!authLoading && (
+              session ? (
+                <button
+                  type="button"
+                  className={`user-pill user-pill-btn ${profileLoading ? 'is-loading' : ''} ${!profile?.nickname && !profileLoading ? 'is-unset' : ''}`.trim()}
+                  onClick={() => setProfileTarget({ userId: session.user.id })}
+                  title={
+                    profile?.nickname
+                      ? `Открыть профиль ${profile.nickname}`
+                      : 'Открыть профиль и настройки аккаунта'
+                  }
+                  aria-label={
+                    profile?.nickname
+                      ? `Профиль ${profile.nickname}`
+                      : 'Открыть профиль и настройки аккаунта'
+                  }
+                >
+                  <span className={`user-dot ${needsAccountAttention ? 'is-warn' : ''}`.trim()} aria-hidden="true" />
+                  <IconUser size={14} className="user-pill-icon" />
+                  <span className="user-nick">
+                    {profileLoading ? '…' : (profile?.nickname || 'Профиль')}
+                  </span>
+                </button>
+              ) : (
+                <button type="button" className="btn" onClick={handleNeedAuth}>Войти</button>
+              )
+            )}
+          </div>
+        </header>
+      )}
 
       <div className="app-content">
         <section className="intro">
@@ -371,8 +415,8 @@ export default function App() {
           days={days}
           today={today}
           selectedDate={selected ?? activeDate}
-          mode={mode}
-          isAdmin={isAdmin}
+          mode={effectiveMode}
+          isAdmin={effectiveIsAdmin}
           canPrev={canPrev}
           canNext={canNext}
           onMonth={(delta) => setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1))}
@@ -407,16 +451,17 @@ export default function App() {
         <DayDialog
           date={selected}
           today={today}
-          mode={mode}
-          isAdmin={isAdmin}
+          mode={effectiveMode}
+          isAdmin={effectiveIsAdmin}
           userId={userId}
           profile={profile}
           profileVersion={profileVersion}
           onClose={closeDay}
-          onNeedAuth={() => setAuthOpen(true)}
+          onNeedAuth={handleNeedAuth}
           onProfile={(nickname) => {
             setProfile((prev) => ({ nickname, preferred_provider: prev?.preferred_provider ?? null }))
             setProfileVersion((v) => v + 1)
+            onExternalProfileUpdated?.()
           }}
           onOpenProfile={(target) => setProfileTarget(target)}
           onDayChanged={handleDayChanged}
@@ -432,7 +477,7 @@ export default function App() {
           viewerProfile={profile}
           stacked={Boolean(selected)}
           onClose={() => setProfileTarget(null)}
-          onNeedAuth={() => setAuthOpen(true)}
+          onNeedAuth={handleNeedAuth}
           onOpenDay={(dayDate) => {
             setProfileTarget(null)
             openDay(dayDate)
@@ -440,6 +485,7 @@ export default function App() {
           onProfileUpdated={(next) => {
             setProfile(next)
             setProfileVersion((v) => v + 1)
+            onExternalProfileUpdated?.()
           }}
           onAuthUserRefreshed={refreshAuthUser}
           onSignedOut={() => {
@@ -466,4 +512,50 @@ export default function App() {
       {notice && <div className={`toast ${noticeClosing ? 'is-closing' : ''}`} role="status">{notice}</div>}
     </main>
   )
+
+  if (!renderShell) {
+    return mainContent
+  }
+
+  const shellActions = (
+    <>
+      {effectiveIsAdmin && (
+        <button
+          type="button"
+          onClick={() => setAdminOpen(true)}
+          aria-label="Управление темами календаря"
+          title="Управление темами календаря"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-m3-full border border-outline-variant bg-surface-container-high px-3 text-sm font-medium text-on-surface transition-[background-color,border-radius] duration-150 hover:bg-surface-container-highest active:rounded-m3-md sm:min-h-[40px] sm:px-3.5"
+        >
+          <span aria-hidden="true" className="material-symbols-rounded" style={{ fontSize: '18px' }}>
+            palette
+          </span>
+          <span className="hidden sm:inline">Темы</span>
+        </button>
+      )}
+      {!authLoading && session && (
+        <button
+          type="button"
+          onClick={() => setProfileTarget({ userId: session.user.id })}
+          aria-label="Музыкальный профиль TrackAdvent"
+          title={
+            profile?.nickname
+              ? `Музыкальный профиль ${profile.nickname}`
+              : 'Открыть музыкальный профиль TrackAdvent'
+          }
+          className="relative inline-flex min-h-[44px] items-center gap-1.5 rounded-m3-full bg-secondary-container px-3 text-sm font-medium text-on-secondary-container transition-[filter,border-radius] duration-150 hover:brightness-105 active:rounded-m3-md sm:min-h-[40px] sm:px-3.5"
+        >
+          <span aria-hidden="true" className="material-symbols-rounded" style={{ fontSize: '18px' }}>
+            queue_music
+          </span>
+          <span className="hidden sm:inline">Мой вклад</span>
+          {needsAccountAttention && (
+            <span aria-hidden="true" className="h-2 w-2 rounded-m3-full bg-tertiary" />
+          )}
+        </button>
+      )}
+    </>
+  )
+
+  return renderShell({ actions: shellActions, children: mainContent })
 }
