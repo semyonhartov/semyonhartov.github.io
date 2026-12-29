@@ -3,8 +3,10 @@ import { MotionConfig } from 'framer-motion';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import TemplateEntry from './apps/_template/TemplateEntry';
 import { SystemFoundationPage } from './pages/SystemFoundationPage';
+import { AuthProvider } from './shared/auth/AuthProvider';
 import { ThemeProvider } from './shared/theme/ThemeProvider';
 import { Icon } from './shared/ui/Icon';
+import { MainShell } from './shared/ui/MainShell';
 
 const TrackAdventEntry = lazy(() => import('./apps/trackadvent/TrackAdventEntry'));
 const RouletteEntry = lazy(() => import('./apps/roulette/RouletteEntry'));
@@ -32,7 +34,7 @@ function NotFoundPage() {
       </p>
       <Link
         to="/"
-        className="inline-flex items-center gap-2 rounded-m3-full bg-primary px-5 py-2.5 text-sm font-medium text-on-primary transition-[border-radius] duration-150 active:rounded-m3-md"
+        className="inline-flex min-h-[44px] items-center gap-2 rounded-m3-full bg-primary px-5 py-2.5 text-sm font-medium text-on-primary transition-[border-radius] duration-150 active:rounded-m3-md"
       >
         <Icon name="home" size={18} />
         <span>На главную</span>
@@ -46,30 +48,34 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <ThemeProvider>
         <BrowserRouter>
-          <Suspense fallback={<RouteLoadingFallback />}>
-            <Routes>
-              <Route path="/" element={<SystemFoundationPage />} />
-              <Route path="/news" element={<SystemFoundationPage />} />
-              <Route path="/projects" element={<SystemFoundationPage />} />
-              <Route path="/creative" element={<SystemFoundationPage />} />
-              <Route path="/energy" element={<SystemFoundationPage />} />
-              <Route path="/links" element={<SystemFoundationPage />} />
-              <Route path="/about" element={<SystemFoundationPage />} />
-              <Route path="/admin" element={<SystemFoundationPage />} />
+          <AuthProvider>
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <Routes>
+                <Route element={<MainShell />}>
+                  <Route path="/" element={<SystemFoundationPage />} />
+                  <Route path="/news" element={<SystemFoundationPage />} />
+                  <Route path="/projects" element={<SystemFoundationPage />} />
+                  <Route path="/creative" element={<SystemFoundationPage />} />
+                  <Route path="/energy" element={<SystemFoundationPage />} />
+                  <Route path="/links" element={<SystemFoundationPage />} />
+                  <Route path="/about" element={<SystemFoundationPage />} />
+                  <Route path="/admin" element={<SystemFoundationPage />} />
+                </Route>
 
-              <Route path="/_template" element={<TemplateEntry />} />
-              <Route path="/trackadvent/*" element={<TrackAdventEntry />} />
-              <Route path="/roulette/*" element={<RouletteEntry />} />
+                <Route path="/_template" element={<TemplateEntry />} />
+                <Route path="/trackadvent/*" element={<TrackAdventEntry />} />
+                <Route path="/roulette/*" element={<RouletteEntry />} />
 
-              {/* Обратная совместимость со старыми URL */}
-              <Route path="/creativity" element={<Navigate replace to="/creative" />} />
-              <Route path="/energy-drinks" element={<Navigate replace to="/energy" />} />
-              <Route path="/setup" element={<Navigate replace to="/about" />} />
-              <Route path="/calendar/*" element={<Navigate replace to="/trackadvent" />} />
+                {/* Обратная совместимость со старыми URL */}
+                <Route path="/creativity" element={<Navigate replace to="/creative" />} />
+                <Route path="/energy-drinks" element={<Navigate replace to="/energy" />} />
+                <Route path="/setup" element={<Navigate replace to="/about" />} />
+                <Route path="/calendar/*" element={<Navigate replace to="/trackadvent" />} />
 
-              <Route path="*" element={<NotFoundPage />} />
-            </Routes>
-          </Suspense>
+                <Route path="*" element={<NotFoundPage />} />
+              </Routes>
+            </Suspense>
+          </AuthProvider>
         </BrowserRouter>
       </ThemeProvider>
     </MotionConfig>

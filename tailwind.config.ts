@@ -40,6 +40,9 @@ const config: Config = {
         'inverse-on-surface': 'var(--md-sys-color-inverse-on-surface)',
         'inverse-primary': 'var(--md-sys-color-inverse-primary)',
         scrim: 'var(--md-sys-color-scrim)',
+        'scrim-overlay': 'var(--md-sys-color-scrim-overlay)',
+        'outline-subtle': 'var(--md-sys-color-outline-subtle)',
+        'surface-bar': 'var(--md-sys-color-surface-bar)',
       },
       fontFamily: {
         display: ['var(--md-sys-typescale-display-font)'],

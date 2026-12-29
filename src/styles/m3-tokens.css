@@ -34,6 +34,11 @@
   --md-sys-layout-max-width: 1240px;
   --md-sys-layout-drawer-width: 268px;
   --md-sys-layout-gutter: clamp(16px, 3vw, 32px);
+
+  /* Derived translucent overlays (Tailwind v3 cannot alpha-mod CSS vars) */
+  --md-sys-color-scrim-overlay: color-mix(in srgb, var(--md-sys-color-scrim) 58%, transparent);
+  --md-sys-color-outline-subtle: color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent);
+  --md-sys-color-surface-bar: color-mix(in srgb, var(--md-sys-color-surface) 92%, transparent);
 }
 
 /* Light fallback (Winter HCT SchemeTonalSpot #0284C7) */
