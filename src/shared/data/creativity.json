@@ -1,3 +1,62 @@
 [
-  
+  {
+    "id": "yt-main",
+    "category": "video",
+    "title": "Основной YouTube-канал",
+    "description": "Видеоролики, монтаж и личные эксперименты с форматами на @semyonhartov.",
+    "provider": "YouTube",
+    "url": "https://youtube.com/@semyonhartov",
+    "icon": "smart_display",
+    "embedUrl": null
+  },
+  {
+    "id": "yt-second",
+    "category": "video",
+    "title": "Второй канал hartovcringe",
+    "description": "Свободный щитпост-формат, короткие нарезки и архив без строгих рамок.",
+    "provider": "YouTube",
+    "url": "https://youtube.com/@hartovcringe",
+    "icon": "videocam",
+    "embedUrl": null
+  },
+  {
+    "id": "playlist-channel",
+    "category": "playlist",
+    "title": "Плейлист канала @mybgstrat",
+    "description": "Собранная музыка, которую я отправлял в Telegram-канал: инди, электроника и находки.",
+    "provider": "Яндекс Музыка",
+    "url": "https://music.yandex.ru/users/semyonhartov/playlists/1044",
+    "icon": "library_music",
+    "embedUrl": null
+  },
+  {
+    "id": "playlist-vinyl",
+    "category": "playlist",
+    "title": "Плейлист «Танцы по винилу»",
+    "description": "Отдельная подборка с акцентом на ритмику, тёплое звучание и цельное настроение.",
+    "provider": "Яндекс Музыка",
+    "url": "https://music.yandex.ru/playlists/7826d2cd-e4eb-945f-bc83-426d4f2291d3",
+    "icon": "album",
+    "embedUrl": null
+  },
+  {
+    "id": "streams-twitch",
+    "category": "stream",
+    "title": "Стримы на Twitch",
+    "description": "Трансляции, живое общение и совместные музыкальные активности.",
+    "provider": "Twitch",
+    "url": "https://twitch.tv/semyonhartov",
+    "icon": "live_tv",
+    "embedUrl": null
+  },
+  {
+    "id": "short-tiktok",
+    "category": "music",
+    "title": "Короткие видео в TikTok",
+    "description": "Музыкальные заметки и быстрые ролики на @semyonhartov.",
+    "provider": "TikTok",
+    "url": "https://www.tiktok.com/@semyonhartov",
+    "icon": "music_note",
+    "embedUrl": null
+  }
 ]

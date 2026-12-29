@@ -193,22 +193,65 @@ body::-webkit-scrollbar {
   --r-lg: var(--md-sys-shape-corner-md, 14px);
   --r-xl: var(--md-sys-shape-corner-lg, 16px);
 
+  --container: var(--md-sys-layout-max-width, 1240px);
+  --calendar-max: var(--md-sys-layout-max-width, 1240px);
+  --hero-max: var(--md-sys-layout-max-width, 1240px);
+  --shell-max: var(--md-sys-layout-max-width, 1240px);
+
   --shadow-sm: none;
   --shadow-md: none;
   --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.22);
   --scrim: var(--md-sys-color-scrim-overlay);
-  min-height: calc(100dvh - 59px);
+  min-height: calc(100dvh - 58px);
+  padding: 0 var(--md-sys-layout-gutter, clamp(16px, 3vw, 32px));
   background: var(--md-sys-color-surface);
+  transition: none;
 }
 .app.is-shell-integrated[data-theme='dark'] {
   --surface: var(--md-sys-color-surface-container);
 }
+.app.is-shell-integrated h1 em {
+  color: inherit;
+  font-weight: inherit;
+}
 .app.is-shell-integrated .eyebrow,
-.app.is-shell-integrated .intro-side {
+.app.is-shell-integrated .intro-side,
+.app.is-shell-integrated .modal-topbar-label,
+.app.is-shell-integrated .calendar-foot {
   text-transform: none;
   letter-spacing: 0;
+}
+.app.is-shell-integrated .eyebrow,
+.app.is-shell-integrated .intro-side {
   font-size: 13px;
   font-weight: 500;
+}
+.app.is-shell-integrated .scrim {
+  z-index: 60;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: var(--md-sys-color-scrim-overlay);
+}
+.app.is-shell-integrated .scrim.is-stacked {
+  z-index: 70;
+}
+.app.is-shell-integrated .modal {
+  background: var(--md-surface-container-high);
+  border: 1px solid var(--md-outline-variant);
+  border-top-width: 1px;
+  border-radius: var(--md-sys-shape-corner-xl, 24px);
+}
+.app.is-shell-integrated .lightbox-scrim {
+  z-index: 80;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: rgba(6, 11, 16, 0.92);
+}
+.app.is-shell-integrated .lightbox-close {
+  z-index: 81;
+}
+.app.is-shell-integrated .osb-track.osb-viewport {
+  top: 64px;
 }
 .app.is-shell-integrated .btn {
   border-radius: 9999px;
@@ -228,6 +271,8 @@ body::-webkit-scrollbar {
   border-color: var(--md-sys-color-primary);
 }
 .app.is-shell-integrated .toast {
+  z-index: 90;
+  max-width: calc(100% - 24px);
   background: var(--md-sys-color-inverse-surface);
   color: var(--md-sys-color-inverse-on-surface);
   box-shadow: none;
@@ -2851,6 +2896,18 @@ button.profile-day-link:focus-visible {
 
 @media (max-width: 345px) {
   .wordmark-text { display: none; }
+}
+
+@media (max-width: 700px) {
+  .app.is-shell-integrated .modal {
+    border-radius: var(--md-sys-shape-corner-xl, 24px) var(--md-sys-shape-corner-xl, 24px) 0 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .app.is-shell-integrated {
+    padding: 0 12px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

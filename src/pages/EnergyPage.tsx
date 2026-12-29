@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useContent } from '../shared/content/ContentProvider';
-import { ENERGY_REACTION_EMOJIS, formatEnergyRating } from '../shared/content/seedData';
+import { ENERGY_REACTION_OPTIONS, formatEnergyRating } from '../shared/content/seedData';
 import type { EnergyDrinkItem } from '../shared/content/types';
 import { FavoriteButton } from '../shared/ui/FavoriteButton';
 import { Icon } from '../shared/ui/Icon';
@@ -91,7 +91,7 @@ export function EnergyPage() {
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Поиск по бренду или вкусу..."
               aria-label="Поиск энергетика"
-              className="min-h-[44px] w-full rounded-m3-full border border-outline-variant bg-surface-container pl-10 pr-4 text-base text-on-surface placeholder:text-on-surface-variant/70 focus:border-primary focus:outline-none sm:text-sm"
+              className="min-h-[44px] w-full rounded-m3-full border border-outline-variant bg-surface-container pl-10 pr-4 text-base text-on-surface placeholder:text-on-surface-variant placeholder:opacity-70 focus:border-primary focus:outline-none sm:text-sm"
             />
           </div>
 
@@ -219,7 +219,7 @@ export function EnergyPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-subtle pt-2.5">
                   <ReactionBar
                     compact
-                    reactions={getReactions('energy', drink.id, ENERGY_REACTION_EMOJIS)}
+                    reactions={getReactions('energy', drink.id, ENERGY_REACTION_OPTIONS)}
                     onToggle={(emoji) => toggleReaction('energy', drink.id, emoji)}
                   />
                   <FavoriteButton

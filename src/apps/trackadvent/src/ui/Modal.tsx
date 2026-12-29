@@ -16,7 +16,7 @@ interface Props {
 }
 
 const activeModalStack: symbol[] = []
-let savedBodyOverflow: string | null = null
+let savedRootOverflowY: string | null = null
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && typeof window.matchMedia === 'function'
@@ -54,8 +54,8 @@ export function Modal({
     const token = Symbol('modal')
     const prevFocus = document.activeElement as HTMLElement | null
     if (activeModalStack.length === 0) {
-      savedBodyOverflow = document.body.style.overflow
-      document.body.style.overflow = 'hidden'
+      savedRootOverflowY = document.documentElement.style.overflowY
+      document.documentElement.style.overflowY = 'hidden'
     }
     activeModalStack.push(token)
     ref.current?.focus()
@@ -73,9 +73,9 @@ export function Modal({
       document.removeEventListener('keydown', onKey, false)
       const idx = activeModalStack.lastIndexOf(token)
       if (idx !== -1) activeModalStack.splice(idx, 1)
-      if (activeModalStack.length === 0 && savedBodyOverflow !== null) {
-        document.body.style.overflow = savedBodyOverflow
-        savedBodyOverflow = null
+      if (activeModalStack.length === 0 && savedRootOverflowY !== null) {
+        document.documentElement.style.overflowY = savedRootOverflowY
+        savedRootOverflowY = null
       }
       prevFocus?.focus?.()
     }

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { useContent } from '../shared/content/ContentProvider';
-import { formatRuDate, POST_REACTION_EMOJIS } from '../shared/content/seedData';
+import { formatRuDate, POST_REACTION_OPTIONS } from '../shared/content/seedData';
 import type { NewsPost } from '../shared/content/types';
 import { SITE } from '../shared/data/site';
 import { M3_SPRING_SPATIAL } from '../shared/theme/motion';
@@ -201,7 +201,7 @@ export function HomePage() {
                 <div className="pt-1">
                   <ReactionBar
                     compact
-                    reactions={getReactions('post', post.id, POST_REACTION_EMOJIS)}
+                    reactions={getReactions('post', post.id, POST_REACTION_OPTIONS)}
                     onToggle={(emoji) => toggleReaction('post', post.id, emoji)}
                   />
                 </div>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { useContent } from '../shared/content/ContentProvider';
-import { formatRuDate, POST_REACTION_EMOJIS } from '../shared/content/seedData';
+import { formatRuDate, POST_REACTION_OPTIONS } from '../shared/content/seedData';
 import type { NewsPost } from '../shared/content/types';
 import { M3_SPRING_SPATIAL } from '../shared/theme/motion';
 import { FavoriteButton } from '../shared/ui/FavoriteButton';
@@ -175,7 +175,7 @@ export function NewsPage() {
 
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-outline-subtle pt-3">
                   <ReactionBar
-                    reactions={getReactions('post', post.id, POST_REACTION_EMOJIS)}
+                    reactions={getReactions('post', post.id, POST_REACTION_OPTIONS)}
                     onToggle={(emoji) => toggleReaction('post', post.id, emoji)}
                   />
                   <FavoriteButton

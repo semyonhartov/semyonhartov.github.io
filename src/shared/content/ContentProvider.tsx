@@ -49,6 +49,7 @@ import type {
   ProjectItem,
   RawReactionRow,
   RawVoteRow,
+  ReactionOption,
   ReactionSummary,
   ReactionTargetType,
   SetupGroup,
@@ -90,7 +91,7 @@ interface ContentContextValue {
   getReactions: (
     targetType: ReactionTargetType,
     targetId: string,
-    palette: readonly string[],
+    palette: readonly (string | ReactionOption)[],
   ) => ReactionSummary[];
   toggleReaction: (targetType: ReactionTargetType, targetId: string, emoji: string) => void;
   isFavorite: (targetType: FavoriteTargetType, targetId: string) => boolean;
@@ -115,6 +116,7 @@ interface ContentContextValue {
   deleteSetupGroup: (id: string) => Promise<CrudResult>;
   saveCreativeItem: (draft: CreativeDraft, existingId?: string) => Promise<CrudResult>;
   deleteCreativeItem: (id: string) => Promise<CrudResult>;
+  restoreCreativeFromSeed: () => Promise<{ inserted: number; error: string | null }>;
   seedDatabaseFromLocal: () => Promise<{ inserted: number; error: string | null }>;
 }
 
@@ -162,6 +164,102 @@ function buildPostSummary(content: string): string {
 
 function localId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function normKey(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function seedPostToRow(p: NewsPost) {
+  return {
+    title: p.title,
+    content: p.content,
+    tags: p.tags,
+    poll_options: p.pollOptions,
+    created_at: p.createdAt,
+    is_published: p.isPublished,
+  };
+}
+
+function seedEnergyToRow(d: EnergyDrinkItem) {
+  return {
+    name: serializeEnergyName(d.brand, d.name, d.note),
+    image_url: d.imageUrl,
+    rating: d.rating,
+    external_url: d.externalUrl,
+  };
+}
+
+function seedLinkToRow(l: UsefulLinkItem) {
+  return {
+    title: l.title,
+    url: l.url,
+    category: l.category,
+    description: serializeLinkDescription(l.description, l.details),
+  };
+}
+
+function seedProjectToBlock(p: ProjectItem, sortOrder: number) {
+  return {
+    section: 'projects' as const,
+    title: p.title,
+    sort_order: sortOrder,
+    payload: {
+      summary: p.summary,
+      details: p.details,
+      tags: p.tags,
+      status: p.status,
+      year: p.year,
+      icon: p.icon,
+      internalPath: p.internalPath ?? null,
+      demoUrl: p.demoUrl ?? null,
+      repoUrl: p.repoUrl ?? null,
+      pinned: Boolean(p.pinned),
+    },
+  };
+}
+
+function seedPlatformToBlock(p: PlatformItem, sortOrder: number) {
+  return {
+    section: 'about_platforms' as const,
+    title: p.name,
+    sort_order: sortOrder,
+    payload: {
+      username: p.username,
+      url: p.url,
+      description: p.description,
+      icon: p.icon,
+    },
+  };
+}
+
+function seedSetupToBlock(g: SetupGroup, sortOrder: number) {
+  return {
+    section: 'about_setup' as const,
+    title: g.category,
+    sort_order: sortOrder,
+    payload: {
+      icon: g.icon,
+      summary: g.summary,
+      items: g.items,
+    },
+  };
+}
+
+function seedCreativeToBlock(c: CreativeItem, sortOrder: number) {
+  return {
+    section: 'creative' as const,
+    title: c.title,
+    sort_order: sortOrder,
+    payload: {
+      category: c.category,
+      description: c.description,
+      provider: c.provider,
+      url: c.url,
+      icon: c.icon,
+      embedUrl: c.embedUrl ?? null,
+    },
+  };
 }
 
 export function ContentProvider({ children }: { children: ReactNode }) {
@@ -505,7 +603,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
   // ---------------- Interactive user mutations ----------------
 
   const getReactions = useCallback(
-    (targetType: ReactionTargetType, targetId: string, palette: readonly string[]) =>
+    (targetType: ReactionTargetType, targetId: string, palette: readonly (string | ReactionOption)[]) =>
       aggregateReactions(reactionRows, targetType, targetId, palette, currentUserId),
     [reactionRows, currentUserId],
   );
@@ -701,6 +799,13 @@ export function ContentProvider({ children }: { children: ReactNode }) {
           poll_options: cleanPoll,
           is_published: draft.isPublished,
         };
+        if (!dbSourceStatus.posts) {
+          const otherSeeds = SEED_POSTS.filter((p) => p.id !== existingId).map(seedPostToRow);
+          const res = await supabaseClient.from('posts').insert([...otherSeeds, rowPayload]);
+          if (res.error) return { error: res.error.message };
+          await hydrateFromSupabase();
+          return { error: null };
+        }
         const res =
           existingId && isUuid(existingId)
             ? await supabaseClient.from('posts').update(rowPayload).eq('id', existingId)
@@ -728,7 +833,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       );
       return { error: null };
     },
-    [isAdmin, useLiveSupabase, hydrateFromSupabase, allPosts],
+    [isAdmin, useLiveSupabase, dbSourceStatus.posts, hydrateFromSupabase, allPosts],
   );
 
   const deletePost = useCallback(
@@ -761,6 +866,17 @@ export function ContentProvider({ children }: { children: ReactNode }) {
           rating: draft.rating,
           external_url: draft.externalUrl.trim() || null,
         };
+        if (!dbSourceStatus.energyDrinks) {
+          const otherSeeds = SEED_ENERGY_DRINKS.filter((d) => d.id !== existingId).map(
+            seedEnergyToRow,
+          );
+          const res = await supabaseClient
+            .from('energy_drinks')
+            .insert([...otherSeeds, rowPayload]);
+          if (res.error) return { error: res.error.message };
+          await hydrateFromSupabase();
+          return { error: null };
+        }
         const res =
           existingId && isUuid(existingId)
             ? await supabaseClient.from('energy_drinks').update(rowPayload).eq('id', existingId)
@@ -784,7 +900,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       );
       return { error: null };
     },
-    [isAdmin, useLiveSupabase, hydrateFromSupabase],
+    [isAdmin, useLiveSupabase, dbSourceStatus.energyDrinks, hydrateFromSupabase],
   );
 
   const deleteEnergyDrink = useCallback(
@@ -817,6 +933,13 @@ export function ContentProvider({ children }: { children: ReactNode }) {
           category: draft.category.trim(),
           description: fullDesc,
         };
+        if (!dbSourceStatus.usefulLinks) {
+          const otherSeeds = SEED_LINKS.filter((l) => l.id !== existingId).map(seedLinkToRow);
+          const res = await supabaseClient.from('useful_links').insert([...otherSeeds, rowPayload]);
+          if (res.error) return { error: res.error.message };
+          await hydrateFromSupabase();
+          return { error: null };
+        }
         const res =
           existingId && isUuid(existingId)
             ? await supabaseClient.from('useful_links').update(rowPayload).eq('id', existingId)
@@ -839,7 +962,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       );
       return { error: null };
     },
-    [isAdmin, useLiveSupabase, hydrateFromSupabase],
+    [isAdmin, useLiveSupabase, dbSourceStatus.usefulLinks, hydrateFromSupabase],
   );
 
   const deleteUsefulLink = useCallback(
@@ -872,6 +995,38 @@ export function ContentProvider({ children }: { children: ReactNode }) {
         payload,
         sort_order: sortOrder,
       };
+      const sectionFlag =
+        section === 'projects'
+          ? dbSourceStatus.projects
+          : section === 'about_platforms'
+            ? dbSourceStatus.platforms
+            : section === 'about_setup'
+              ? dbSourceStatus.setupGroups
+              : dbSourceStatus.creative;
+
+      if (!sectionFlag) {
+        const seedRows =
+          section === 'projects'
+            ? SEED_PROJECTS.filter((p) => p.id !== existingId).map((p, idx) =>
+                seedProjectToBlock(p, idx),
+              )
+            : section === 'about_platforms'
+              ? SEED_PLATFORMS.filter((p) => p.id !== existingId).map((p, idx) =>
+                  seedPlatformToBlock(p, idx),
+                )
+              : section === 'about_setup'
+                ? SEED_SETUP.filter((g) => g.id !== existingId).map((g, idx) =>
+                    seedSetupToBlock(g, idx),
+                  )
+                : SEED_CREATIVE.filter((c) => c.id !== existingId).map((c, idx) =>
+                    seedCreativeToBlock(c, idx),
+                  );
+        const res = await supabaseClient.from('site_blocks').insert([...seedRows, rowPayload]);
+        if (res.error) return { error: res.error.message };
+        await hydrateFromSupabase();
+        return { error: null };
+      }
+
       const res =
         existingId && isUuid(existingId)
           ? await supabaseClient.from('site_blocks').update(rowPayload).eq('id', existingId)
@@ -880,7 +1035,13 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       await hydrateFromSupabase();
       return { error: null };
     },
-    [hydrateFromSupabase],
+    [
+      dbSourceStatus.projects,
+      dbSourceStatus.platforms,
+      dbSourceStatus.setupGroups,
+      dbSourceStatus.creative,
+      hydrateFromSupabase,
+    ],
   );
 
   const deleteSiteBlock = useCallback(
@@ -1064,6 +1225,36 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     [isAdmin, useLiveSupabase, deleteSiteBlock],
   );
 
+  const restoreCreativeFromSeed = useCallback(async () => {
+    if (!isAdmin) return { inserted: 0, error: 'Недостаточно прав' };
+
+    const existingTitles = new Set(
+      (dbSourceStatus.creative || !useLiveSupabase ? creative : []).map((c) => normKey(c.title)),
+    );
+    const existingUrls = new Set(
+      (dbSourceStatus.creative || !useLiveSupabase ? creative : []).map((c) => normKey(c.url)),
+    );
+    const missing = SEED_CREATIVE.filter(
+      (c) => !existingTitles.has(normKey(c.title)) && !existingUrls.has(normKey(c.url)),
+    );
+
+    if (missing.length === 0) {
+      return { inserted: 0, error: null };
+    }
+
+    if (useLiveSupabase && supabaseClient) {
+      const baseOrder = dbSourceStatus.creative ? creative.length : 0;
+      const rows = missing.map((item, idx) => seedCreativeToBlock(item, baseOrder + idx));
+      const { error } = await supabaseClient.from('site_blocks').insert(rows);
+      if (error) return { inserted: 0, error: error.message };
+      await hydrateFromSupabase();
+      return { inserted: rows.length, error: null };
+    }
+
+    setCreative((prev) => [...prev, ...missing]);
+    return { inserted: missing.length, error: null };
+  }, [isAdmin, useLiveSupabase, dbSourceStatus.creative, creative, hydrateFromSupabase]);
+
   const seedDatabaseFromLocal = useCallback(async () => {
     if (!isAdmin) return { inserted: 0, error: 'Недостаточно прав' };
     if (!useLiveSupabase || !supabaseClient) {
@@ -1073,45 +1264,36 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     let inserted = 0;
     const sb = supabaseClient;
 
-    if (!dbSourceStatus.posts) {
-      const { error } = await sb.from('posts').insert(
-        SEED_POSTS.map((p) => ({
-          title: p.title,
-          content: p.content,
-          tags: p.tags,
-          poll_options: p.pollOptions,
-          created_at: p.createdAt,
-          is_published: p.isPublished,
-        })),
-      );
+    const existingPostTitles = dbSourceStatus.posts
+      ? new Set(allPosts.map((p) => normKey(p.title)))
+      : new Set<string>();
+    const missingPosts = SEED_POSTS.filter((p) => !existingPostTitles.has(normKey(p.title)));
+    if (missingPosts.length > 0) {
+      const { error } = await sb.from('posts').insert(missingPosts.map(seedPostToRow));
       if (error) return { inserted, error: `posts: ${error.message}` };
-      inserted += SEED_POSTS.length;
+      inserted += missingPosts.length;
     }
 
-    if (!dbSourceStatus.energyDrinks) {
-      const { error } = await sb.from('energy_drinks').insert(
-        SEED_ENERGY_DRINKS.map((d) => ({
-          name: serializeEnergyName(d.brand, d.name, d.note),
-          image_url: d.imageUrl,
-          rating: d.rating,
-          external_url: d.externalUrl,
-        })),
-      );
+    const existingEnergyKeys = dbSourceStatus.energyDrinks
+      ? new Set(energyDrinks.map((d) => normKey(`${d.brand}::${d.name}`)))
+      : new Set<string>();
+    const missingDrinks = SEED_ENERGY_DRINKS.filter(
+      (d) => !existingEnergyKeys.has(normKey(`${d.brand}::${d.name}`)),
+    );
+    if (missingDrinks.length > 0) {
+      const { error } = await sb.from('energy_drinks').insert(missingDrinks.map(seedEnergyToRow));
       if (error) return { inserted, error: `energy_drinks: ${error.message}` };
-      inserted += SEED_ENERGY_DRINKS.length;
+      inserted += missingDrinks.length;
     }
 
-    if (!dbSourceStatus.usefulLinks) {
-      const { error } = await sb.from('useful_links').insert(
-        SEED_LINKS.map((l) => ({
-          title: l.title,
-          url: l.url,
-          category: l.category,
-          description: serializeLinkDescription(l.description, l.details),
-        })),
-      );
+    const existingLinkUrls = dbSourceStatus.usefulLinks
+      ? new Set(usefulLinks.map((l) => normKey(l.url)))
+      : new Set<string>();
+    const missingLinks = SEED_LINKS.filter((l) => !existingLinkUrls.has(normKey(l.url)));
+    if (missingLinks.length > 0) {
+      const { error } = await sb.from('useful_links').insert(missingLinks.map(seedLinkToRow));
       if (error) return { inserted, error: `useful_links: ${error.message}` };
-      inserted += SEED_LINKS.length;
+      inserted += missingLinks.length;
     }
 
     const blockRows: Array<{
@@ -1121,76 +1303,47 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       sort_order: number;
     }> = [];
 
-    if (!dbSourceStatus.projects) {
-      SEED_PROJECTS.forEach((p, idx) => {
-        blockRows.push({
-          section: 'projects',
-          title: p.title,
-          sort_order: idx,
-          payload: {
-            summary: p.summary,
-            details: p.details,
-            tags: p.tags,
-            status: p.status,
-            year: p.year,
-            icon: p.icon,
-            internalPath: p.internalPath ?? null,
-            demoUrl: p.demoUrl ?? null,
-            repoUrl: p.repoUrl ?? null,
-            pinned: Boolean(p.pinned),
-          },
-        });
-      });
-    }
+    const existingProjectTitles = dbSourceStatus.projects
+      ? new Set(projects.map((p) => normKey(p.title)))
+      : new Set<string>();
+    SEED_PROJECTS.forEach((p, idx) => {
+      if (!existingProjectTitles.has(normKey(p.title))) {
+        blockRows.push(seedProjectToBlock(p, idx));
+      }
+    });
 
-    if (!dbSourceStatus.platforms) {
-      SEED_PLATFORMS.forEach((p, idx) => {
-        blockRows.push({
-          section: 'about_platforms',
-          title: p.name,
-          sort_order: idx,
-          payload: {
-            username: p.username,
-            url: p.url,
-            description: p.description,
-            icon: p.icon,
-          },
-        });
-      });
-    }
+    const existingPlatformUrls = dbSourceStatus.platforms
+      ? new Set(platforms.map((p) => normKey(p.url)))
+      : new Set<string>();
+    SEED_PLATFORMS.forEach((p, idx) => {
+      if (!existingPlatformUrls.has(normKey(p.url))) {
+        blockRows.push(seedPlatformToBlock(p, idx));
+      }
+    });
 
-    if (!dbSourceStatus.setupGroups) {
-      SEED_SETUP.forEach((g, idx) => {
-        blockRows.push({
-          section: 'about_setup',
-          title: g.category,
-          sort_order: idx,
-          payload: {
-            icon: g.icon,
-            summary: g.summary,
-            items: g.items,
-          },
-        });
-      });
-    }
+    const existingSetupCategories = dbSourceStatus.setupGroups
+      ? new Set(setupGroups.map((g) => normKey(g.category)))
+      : new Set<string>();
+    SEED_SETUP.forEach((g, idx) => {
+      if (!existingSetupCategories.has(normKey(g.category))) {
+        blockRows.push(seedSetupToBlock(g, idx));
+      }
+    });
 
-    if (!dbSourceStatus.creative) {
-      SEED_CREATIVE.forEach((c, idx) => {
-        blockRows.push({
-          section: 'creative',
-          title: c.title,
-          sort_order: idx,
-          payload: {
-            category: c.category,
-            description: c.description,
-            provider: c.provider,
-            url: c.url,
-            icon: c.icon,
-            embedUrl: c.embedUrl ?? null,
-          },
-        });
-      });
-    }
+    const existingCreativeTitles = dbSourceStatus.creative
+      ? new Set(creative.map((c) => normKey(c.title)))
+      : new Set<string>();
+    const existingCreativeUrls = dbSourceStatus.creative
+      ? new Set(creative.map((c) => normKey(c.url)))
+      : new Set<string>();
+    SEED_CREATIVE.forEach((c, idx) => {
+      if (
+        !existingCreativeTitles.has(normKey(c.title)) &&
+        !existingCreativeUrls.has(normKey(c.url))
+      ) {
+        blockRows.push(seedCreativeToBlock(c, idx));
+      }
+    });
 
     if (blockRows.length > 0) {
       const { error } = await sb.from('site_blocks').insert(blockRows);
@@ -1200,7 +1353,19 @@ export function ContentProvider({ children }: { children: ReactNode }) {
 
     await hydrateFromSupabase();
     return { inserted, error: null };
-  }, [isAdmin, useLiveSupabase, dbSourceStatus, hydrateFromSupabase]);
+  }, [
+    isAdmin,
+    useLiveSupabase,
+    dbSourceStatus,
+    allPosts,
+    energyDrinks,
+    usefulLinks,
+    projects,
+    platforms,
+    setupGroups,
+    creative,
+    hydrateFromSupabase,
+  ]);
 
   const value = useMemo<ContentContextValue>(
     () => ({
@@ -1235,6 +1400,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       deleteSetupGroup,
       saveCreativeItem,
       deleteCreativeItem,
+      restoreCreativeFromSeed,
       seedDatabaseFromLocal,
     }),
     [
@@ -1269,6 +1435,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       deleteSetupGroup,
       saveCreativeItem,
       deleteCreativeItem,
+      restoreCreativeFromSeed,
       seedDatabaseFromLocal,
     ],
   );

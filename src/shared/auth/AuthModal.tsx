@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { M3_SPRING_SNAPPY } from '../theme/motion';
 import { Icon } from '../ui/Icon';
+import { useViewportScrollLock } from '../ui/scrollLock';
 import type { OAuthProvider } from './authHelpers';
 import { useAuth } from './AuthProvider';
 
@@ -55,11 +56,10 @@ export function AuthModal() {
   const [pendingEmail, setPendingEmail] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  useViewportScrollLock(authModalOpen);
+
   useEffect(() => {
     if (!authModalOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         closeAuthModal();
@@ -67,7 +67,6 @@ export function AuthModal() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [authModalOpen, closeAuthModal]);
@@ -159,7 +158,7 @@ export function AuthModal() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-scrim-overlay p-3 backdrop-blur-[2px] sm:items-center sm:p-6"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-scrim-overlay p-3 sm:items-center sm:p-6"
           onClick={(event) => {
             if (event.target === event.currentTarget) closeAuthModal();
           }}
@@ -205,7 +204,7 @@ export function AuthModal() {
             {!isConfigured && (
               <div
                 role="alert"
-                className="rounded-m3-md border border-error/40 bg-error-container px-3.5 py-3 text-sm text-on-error-container"
+                className="rounded-m3-md border border-error bg-error-container px-3.5 py-3 text-sm text-on-error-container"
               >
                 Supabase не настроен в окружении. Укажите VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY.
               </div>
@@ -344,7 +343,7 @@ export function AuthModal() {
                       required
                       autoComplete="email"
                       placeholder="name@example.com"
-                      className="min-h-[46px] w-full rounded-m3-md border border-outline-variant bg-surface-container-low px-3.5 text-base text-on-surface placeholder:text-on-surface-variant/60 transition-[border-color] duration-150 focus:border-primary focus:outline-none"
+                      className="min-h-[46px] w-full rounded-m3-md border border-outline-variant bg-surface-container-low px-3.5 text-base text-on-surface placeholder:text-on-surface-variant placeholder:opacity-65 transition-[border-color] duration-150 focus:border-primary focus:outline-none"
                     />
                   </label>
 
@@ -359,7 +358,7 @@ export function AuthModal() {
                       minLength={6}
                       autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                       placeholder="Минимум 6 символов"
-                      className="min-h-[46px] w-full rounded-m3-md border border-outline-variant bg-surface-container-low px-3.5 text-base text-on-surface placeholder:text-on-surface-variant/60 transition-[border-color] duration-150 focus:border-primary focus:outline-none"
+                      className="min-h-[46px] w-full rounded-m3-md border border-outline-variant bg-surface-container-low px-3.5 text-base text-on-surface placeholder:text-on-surface-variant placeholder:opacity-65 transition-[border-color] duration-150 focus:border-primary focus:outline-none"
                     />
                   </label>
 

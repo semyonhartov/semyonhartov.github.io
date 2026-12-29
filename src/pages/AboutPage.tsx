@@ -54,7 +54,7 @@ export function AboutPage() {
                   {platform.username}
                 </span>
                 {platform.description && (
-                  <span className="mt-0.5 block truncate text-xs text-on-surface-variant/80">
+                  <span className="mt-0.5 block truncate text-xs text-on-surface-variant opacity-85">
                     {platform.description}
                   </span>
                 )}

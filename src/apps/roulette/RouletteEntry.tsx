@@ -32,7 +32,7 @@ export default function RouletteEntry() {
         onLoad={syncIframeTheme}
         srcDoc={legacyRouletteHtml}
         title="Музыкальная рулетка"
-        className="block h-[calc(100dvh-59px)] w-full border-0 bg-surface"
+        className="block h-[calc(100dvh-58px)] w-full border-0 bg-surface"
       />
     </SubprojectShell>
   );

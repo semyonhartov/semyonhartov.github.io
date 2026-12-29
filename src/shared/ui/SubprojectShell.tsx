@@ -13,8 +13,8 @@ export interface SubprojectShellProps {
 export function SubprojectShell({ title, badge, actions, children }: SubprojectShellProps) {
   return (
     <div className="flex min-h-[100dvh] flex-col bg-surface text-on-surface">
-      <header className="sticky top-0 z-30 border-b border-outline-variant bg-surface-container-low">
-        <div className="mx-auto flex min-h-[58px] max-w-[var(--md-sys-layout-max-width)] items-center justify-between gap-2 px-3 py-1.5 sm:px-[var(--md-sys-layout-gutter)]">
+      <header className="sticky top-0 z-30 h-[58px] border-b border-outline-subtle bg-surface-container-low">
+        <div className="mx-auto flex h-full max-w-[var(--md-sys-layout-max-width)] items-center justify-between gap-2 px-3 sm:px-[var(--md-sys-layout-gutter)]">
           <div className="flex min-w-0 items-center gap-2.5">
             <Link
               to="/"

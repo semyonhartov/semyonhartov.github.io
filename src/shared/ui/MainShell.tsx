@@ -6,6 +6,7 @@ import { ProfileMenu } from '../auth/ProfileMenu';
 import { M3_SPRING_SNAPPY } from '../theme/motion';
 import { SEASON_META, useTheme } from '../theme/ThemeProvider';
 import { Icon } from './Icon';
+import { useViewportScrollLock } from './scrollLock';
 
 interface NavEntry {
   to: string;
@@ -59,18 +60,16 @@ export function MainShell() {
     setMobileOpen(false);
   }, [pathname]);
 
-  // Lock body scroll and listen for Escape while mobile drawer is open
+  useViewportScrollLock(mobileOpen);
+
+  // Listen for Escape while mobile drawer is open
   useEffect(() => {
     if (!mobileOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setMobileOpen(false);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [mobileOpen]);
@@ -224,7 +223,7 @@ export function MainShell() {
       {/* Main workspace column */}
       <div className="flex min-w-0 flex-1 flex-col">
         {/* Top bar (Mobile: Drawer trigger + brand + ProfileMenu; Desktop: Section title + ProfileMenu) */}
-        <header className="sticky top-0 z-30 flex min-h-[60px] items-center justify-between gap-2 border-b border-outline-subtle bg-surface-container-low px-3 py-2 lg:border-b-0 lg:bg-surface-bar lg:px-6 lg:pt-4 lg:backdrop-blur-md">
+        <header className="sticky top-0 z-30 flex min-h-[60px] items-center justify-between gap-2 border-b border-outline-subtle bg-surface-container-low px-3 py-2 lg:bg-surface lg:px-6">
           <div className="flex min-w-0 items-center gap-2">
             <button
               type="button"
@@ -269,7 +268,7 @@ export function MainShell() {
                 type="button"
                 onClick={clearAuthNotice}
                 aria-label="Скрыть уведомление"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-m3-full hover:bg-surface-container-highest/30"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-m3-full hover:bg-surface-container-high"
               >
                 <Icon name="close" size={18} />
               </button>
@@ -292,7 +291,7 @@ export function MainShell() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 bg-scrim-overlay backdrop-blur-[2px] lg:hidden"
+            className="fixed inset-0 z-50 bg-scrim-overlay lg:hidden"
             onClick={(event) => {
               if (event.target === event.currentTarget) setMobileOpen(false);
             }}

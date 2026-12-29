@@ -33,7 +33,10 @@ function initialMode(): ThemeMode {
 
 export interface TrackAdventAppProps {
   externalMode?: ThemeMode
+  externalSession?: Session | null
+  externalAuthLoading?: boolean
   externalIsAdmin?: boolean
+  externalNickname?: string | null
   externalProfileKey?: string
   onExternalNeedAuth?: () => void
   onExternalProfileUpdated?: () => void
@@ -42,7 +45,10 @@ export interface TrackAdventAppProps {
 
 export default function App({
   externalMode,
+  externalSession,
+  externalAuthLoading,
   externalIsAdmin,
+  externalNickname,
   externalProfileKey,
   onExternalNeedAuth,
   onExternalProfileUpdated,
@@ -281,6 +287,9 @@ export default function App({
     } catch { /* ignore */ }
   }
   const effectiveMode: ThemeMode = externalMode ?? mode
+  const effectiveSession = session ?? externalSession ?? null
+  const effectiveAuthLoading = externalAuthLoading !== undefined ? (externalAuthLoading && authLoading) : authLoading
+  const effectiveNickname = profile ? profile.nickname : (externalNickname !== undefined ? externalNickname : null)
   const effectiveIsAdmin = isAdmin || Boolean(externalIsAdmin)
   const handleNeedAuth = useCallback(() => {
     if (onExternalNeedAuth) {
@@ -323,8 +332,13 @@ export default function App({
   const globalStyle = shellIntegrated ? undefined : (globalAccentStyle(seasonAccent(today), effectiveMode) as CSSProperties)
   const todayLabel = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long' }).format(new Date())
   const modalOpen = Boolean(selected || authOpen || adminOpen || profileTarget)
-  const emailState = getEmailVerificationState(authUser ?? session?.user ?? null)
-  const needsAccountAttention = Boolean(session && (!profile?.nickname || (emailState.email && !emailState.verified) || emailState.pendingNewEmail))
+  const emailState = getEmailVerificationState(authUser ?? effectiveSession?.user ?? null)
+  const profileReady = profile !== null || (!profileLoading && externalNickname !== undefined)
+  const needsAccountAttention = Boolean(
+    effectiveSession &&
+    profileReady &&
+    (!effectiveNickname || (emailState.email && !emailState.verified) || emailState.pendingNewEmail),
+  )
 
   const mainContent = (
     <main
@@ -533,17 +547,17 @@ export default function App({
           <span className="hidden sm:inline">Темы</span>
         </button>
       )}
-      {!authLoading && session && (
+      {!effectiveAuthLoading && effectiveSession && (
         <button
           type="button"
-          onClick={() => setProfileTarget({ userId: session.user.id })}
+          onClick={() => setProfileTarget({ userId: effectiveSession.user.id })}
           aria-label="Музыкальный профиль TrackAdvent"
           title={
-            profile?.nickname
-              ? `Музыкальный профиль ${profile.nickname}`
+            effectiveNickname
+              ? `Музыкальный профиль ${effectiveNickname}`
               : 'Открыть музыкальный профиль TrackAdvent'
           }
-          className="relative inline-flex min-h-[44px] items-center gap-1.5 rounded-m3-full bg-secondary-container px-3 text-sm font-medium text-on-secondary-container transition-[filter,border-radius] duration-150 hover:brightness-105 active:rounded-m3-md sm:min-h-[40px] sm:px-3.5"
+          className="relative inline-flex min-h-[44px] items-center gap-1.5 rounded-m3-full border border-outline-subtle bg-secondary-container px-3 text-sm font-medium text-on-secondary-container transition-[background-color,color,border-radius] duration-150 hover:bg-primary-container hover:text-on-primary-container active:rounded-m3-md sm:min-h-[40px] sm:px-3.5"
         >
           <span aria-hidden="true" className="material-symbols-rounded" style={{ fontSize: '18px' }}>
             queue_music

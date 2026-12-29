@@ -1,3 +1,4 @@
+import creativityJson from '../data/creativity.json' with { type: 'json' };
 import drinksJson from '../data/drinks.json' with { type: 'json' };
 import platformsJson from '../data/platforms.json' with { type: 'json' };
 import setupJson from '../data/setup.json' with { type: 'json' };
@@ -8,6 +9,7 @@ import type {
   PlatformItem,
   ProjectItem,
   RawReactionRow,
+  ReactionOption,
   ReactionSummary,
   SetupGroup,
   UsefulLinkItem,
@@ -135,62 +137,7 @@ export const SEED_PROJECTS: readonly ProjectItem[] = [
   },
 ];
 
-export const SEED_CREATIVE: readonly CreativeItem[] = [
-  {
-    id: 'yt-main',
-    category: 'video',
-    title: 'Основной YouTube-канал',
-    description: 'Видеоролики, монтаж и личные эксперименты с форматами на @semyonhartov.',
-    provider: 'YouTube',
-    url: 'https://youtube.com/@semyonhartov',
-    icon: 'smart_display',
-  },
-  {
-    id: 'yt-second',
-    category: 'video',
-    title: 'Второй канал hartovcringe',
-    description: 'Свободный щитпост-формат, короткие нарезки и архив без строгих рамок.',
-    provider: 'YouTube',
-    url: 'https://youtube.com/@hartovcringe',
-    icon: 'videocam',
-  },
-  {
-    id: 'playlist-channel',
-    category: 'playlist',
-    title: 'Плейлист канала @mybgstrat',
-    description: 'Собранная музыка, которую я отправлял в Telegram-канал: инди, электроника и находки.',
-    provider: 'Яндекс Музыка',
-    url: 'https://music.yandex.ru/users/semyonhartov/playlists/1044',
-    icon: 'library_music',
-  },
-  {
-    id: 'playlist-vinyl',
-    category: 'playlist',
-    title: 'Плейлист «Танцы по винилу»',
-    description: 'Отдельная подборка с акцентом на ритмику, тёплое звучание и цельное настроение.',
-    provider: 'Яндекс Музыка',
-    url: 'https://music.yandex.ru/playlists/7826d2cd-e4eb-945f-bc83-426d4f2291d3',
-    icon: 'album',
-  },
-  {
-    id: 'streams-twitch',
-    category: 'stream',
-    title: 'Стримы на Twitch',
-    description: 'Трансляции, живое общение и совместные музыкальные активности.',
-    provider: 'Twitch',
-    url: 'https://twitch.tv/semyonhartov',
-    icon: 'live_tv',
-  },
-  {
-    id: 'short-tiktok',
-    category: 'music',
-    title: 'Короткие видео в TikTok',
-    description: 'Музыкальные заметки и быстрые ролики на @semyonhartov.',
-    provider: 'TikTok',
-    url: 'https://www.tiktok.com/@semyonhartov',
-    icon: 'music_note',
-  },
-];
+export const SEED_CREATIVE: readonly CreativeItem[] = creativityJson as CreativeItem[];
 
 export const SEED_LINKS: readonly UsefulLinkItem[] = [
   {
@@ -286,8 +233,34 @@ export const SEED_POSTS: readonly NewsPost[] = [
   },
 ];
 
-export const POST_REACTION_EMOJIS = ['🔥', '❤️', '👍', '⚡'] as const;
-export const ENERGY_REACTION_EMOJIS = ['⚡', '🔥', '💀'] as const;
+export const POST_REACTION_OPTIONS: readonly ReactionOption[] = [
+  { emoji: '🔥', label: 'Огонь', tone: 'positive' },
+  { emoji: '❤️', label: 'Нравится', tone: 'positive' },
+  { emoji: '👍', label: 'Поддерживаю', tone: 'positive' },
+  { emoji: '⚡', label: 'Мощно', tone: 'positive' },
+  { emoji: '😂', label: 'Смешно', tone: 'positive' },
+  { emoji: '👀', label: 'Любопытно', tone: 'neutral' },
+  { emoji: '🤔', label: 'Спорно', tone: 'neutral' },
+  { emoji: '😴', label: 'Скучно', tone: 'negative' },
+  { emoji: '👎', label: 'Не зашло', tone: 'negative' },
+  { emoji: '💀', label: 'Жёстко', tone: 'negative' },
+];
+
+export const ENERGY_REACTION_OPTIONS: readonly ReactionOption[] = [
+  { emoji: '⚡', label: 'Бодрит', tone: 'positive' },
+  { emoji: '🔥', label: 'Топ вкус', tone: 'positive' },
+  { emoji: '❤️', label: 'Любимый', tone: 'positive' },
+  { emoji: '👍', label: 'Годно', tone: 'positive' },
+  { emoji: '😂', label: 'Угар', tone: 'positive' },
+  { emoji: '👀', label: 'Надо пробовать', tone: 'neutral' },
+  { emoji: '🤔', label: 'На любителя', tone: 'neutral' },
+  { emoji: '🤢', label: 'Гадость', tone: 'negative' },
+  { emoji: '👎', label: 'Слабо', tone: 'negative' },
+  { emoji: '💀', label: 'Отрава', tone: 'negative' },
+];
+
+export const POST_REACTION_EMOJIS: readonly string[] = POST_REACTION_OPTIONS.map((o) => o.emoji);
+export const ENERGY_REACTION_EMOJIS: readonly string[] = ENERGY_REACTION_OPTIONS.map((o) => o.emoji);
 
 export function formatEnergyRating(
   litRating: number,
@@ -318,20 +291,41 @@ export function aggregateReactions(
   rows: readonly RawReactionRow[],
   targetType: 'post' | 'energy',
   targetId: string,
-  palette: readonly string[],
+  palette: readonly (string | ReactionOption)[],
   currentUserId: string | null,
 ): ReactionSummary[] {
   const matching = rows.filter(
     (row) => row.target_type === targetType && row.target_id === targetId,
   );
-  return palette.map((emoji) => {
-    const forEmoji = matching.filter((row) => row.emoji === emoji);
+  const normalizedPalette: ReactionOption[] = palette.map((entry) =>
+    typeof entry === 'string'
+      ? { emoji: entry, label: entry, tone: 'neutral' }
+      : entry,
+  );
+  const knownEmojis = new Set(normalizedPalette.map((item) => item.emoji));
+  for (const row of matching) {
+    if (!knownEmojis.has(row.emoji)) {
+      knownEmojis.add(row.emoji);
+      normalizedPalette.push({ emoji: row.emoji, label: row.emoji, tone: 'neutral' });
+    }
+  }
+
+  return normalizedPalette.map((option) => {
+    const forEmoji = matching.filter((row) => row.emoji === option.emoji);
     return {
-      emoji,
+      emoji: option.emoji,
+      label: option.label,
+      tone: option.tone,
       count: forEmoji.length,
       reacted: Boolean(currentUserId && forEmoji.some((row) => row.user_id === currentUserId)),
     };
   });
+}
+
+export function filterActiveReactions(
+  reactions: readonly ReactionSummary[],
+): ReactionSummary[] {
+  return reactions.filter((item) => item.count > 0);
 }
 
 export function formatRuDate(iso: string): string {

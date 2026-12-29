@@ -100,6 +100,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const profileReqRef = useRef(0);
   const themeSyncedForUserRef = useRef<string | null>(null);
+  const loadedUserIdRef = useRef<string | null>(null);
+  const loadedEmailConfirmedRef = useRef<string | null>(null);
 
   const loadUserProfile = useCallback(
     async (targetUser: User | null) => {
@@ -132,6 +134,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             : null;
 
         const normalized = normalizeUserProfile(targetUser, row, adminResult);
+        loadedUserIdRef.current = targetUser.id;
+        loadedEmailConfirmedRef.current = targetUser.email_confirmed_at ?? null;
         setUserProfile(normalized);
 
         if (
@@ -234,15 +238,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const {
       data: { subscription },
-    } = supabaseClient.auth.onAuthStateChange((_event, nextSession) => {
+    } = supabaseClient.auth.onAuthStateChange((event, nextSession) => {
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
       if (nextSession?.user) {
+        const sameLoadedUser =
+          event === 'USER_UPDATED' &&
+          nextSession.user.id === loadedUserIdRef.current &&
+          (nextSession.user.email_confirmed_at ?? null) === loadedEmailConfirmedRef.current;
+        if (sameLoadedUser) {
+          if (active) setAuthLoading(false);
+          return;
+        }
         void loadUserProfile(nextSession.user).finally(() => {
           if (active) setAuthLoading(false);
         });
       } else {
         themeSyncedForUserRef.current = null;
+        loadedUserIdRef.current = null;
+        loadedEmailConfirmedRef.current = null;
         setUserProfile(null);
         setAuthLoading(false);
       }

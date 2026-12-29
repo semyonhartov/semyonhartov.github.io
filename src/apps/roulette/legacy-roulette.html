@@ -115,9 +115,9 @@
   }
 
   .appbar {
-    width: 100%; max-width: 1120px; margin: 0 auto;
+    width: 100%; max-width: 1240px; margin: 0 auto;
     display: flex; align-items: center; gap: 12px;
-    padding: 20px 16px 0;
+    padding: 18px clamp(16px, 3vw, 32px) 0;
     background: transparent;
     position: relative; z-index: 20;
   }
@@ -179,7 +179,7 @@
     box-shadow: 0 12px 28px rgba(0, 0, 0, 0.24);
     z-index: 25;
     display: none; flex-direction: column; gap: 12px;
-    width: 264px; max-width: calc(100vw - 24px);
+    width: 264px; max-width: calc(100% - 24px);
   }
   .color-menu.open { display: flex; animation: popModal 180ms var(--md-motion); }
   .color-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
@@ -247,8 +247,8 @@
   .hex-field:focus { border-color: var(--md-primary); border-width: 2px; }
 
   main {
-    flex: 1; width: 100%; max-width: 1120px; margin: 0 auto;
-    padding: 18px 16px 48px;
+    flex: 1; width: 100%; max-width: 1240px; margin: 0 auto;
+    padding: 18px clamp(16px, 3vw, 32px) 48px;
     display: grid; gap: 20px;
     grid-template-columns: minmax(0, 1fr);
   }
@@ -445,7 +445,6 @@
   /* ---------- Модальные окна (Desktop Dialog / Mobile Bottom Sheet) ---------- */
   .scrim {
     position: fixed; inset: 0; background: var(--md-scrim);
-    backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
     display: none; align-items: center; justify-content: center; z-index: 50; padding: 20px;
     opacity: 0; transition: opacity 200ms var(--md-motion);
   }
@@ -511,7 +510,7 @@
     background: var(--md-inverse-surface); color: var(--md-inverse-on-surface);
     border-radius: 12px; padding: 11px 18px; font-size: 14px; font-weight: 500;
     z-index: 60; transition: transform 220ms var(--md-motion);
-    max-width: calc(100vw - 24px); text-align: center;
+    max-width: calc(100% - 24px); text-align: center;
   }
   #snackbar.show { transform: translate(-50%, 0); }
 

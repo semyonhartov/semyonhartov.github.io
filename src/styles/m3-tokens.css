@@ -36,7 +36,7 @@
   --md-sys-layout-gutter: clamp(16px, 3vw, 32px);
 
   /* Derived translucent overlays (Tailwind v3 cannot alpha-mod CSS vars) */
-  --md-sys-color-scrim-overlay: color-mix(in srgb, var(--md-sys-color-scrim) 58%, transparent);
+  --md-sys-color-scrim-overlay: color-mix(in srgb, var(--md-sys-color-scrim) 60%, transparent);
   --md-sys-color-outline-subtle: color-mix(in srgb, var(--md-sys-color-outline-variant) 65%, transparent);
   --md-sys-color-surface-bar: color-mix(in srgb, var(--md-sys-color-surface) 92%, transparent);
 }
@@ -194,6 +194,22 @@
     'wght' var(--ms-wght, 400),
     'GRAD' 0,
     'opsz' var(--ms-opsz, 24);
+}
+
+@keyframes m3-popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.m3-popover-animate {
+  animation: m3-popover-in 130ms cubic-bezier(0.2, 0, 0, 1);
+  transform-origin: top right;
 }
 
 @media (prefers-reduced-motion: reduce) {

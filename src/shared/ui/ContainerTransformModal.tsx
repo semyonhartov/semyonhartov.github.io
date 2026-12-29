@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { M3_SPRING_SPATIAL } from '../theme/motion';
 import { Icon } from './Icon';
+import { useViewportScrollLock } from './scrollLock';
 
 export interface ContainerTransformModalProps {
   open: boolean;
@@ -29,17 +30,15 @@ export function ContainerTransformModal({
   children,
   footer,
 }: ContainerTransformModalProps) {
+  useViewportScrollLock(open);
+
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open, onClose]);
@@ -53,7 +52,7 @@ export function ContainerTransformModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-end justify-center bg-scrim-overlay p-0 backdrop-blur-[2px] sm:items-center sm:p-6"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-scrim-overlay p-0 sm:items-center sm:p-6"
           onClick={(event) => {
             if (event.target === event.currentTarget) onClose();
           }}

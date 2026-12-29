@@ -74,8 +74,18 @@ export interface SetupGroup {
   items: Array<{ label: string; value: string }>;
 }
 
+export type ReactionTone = 'positive' | 'neutral' | 'negative';
+
+export interface ReactionOption {
+  emoji: string;
+  label: string;
+  tone: ReactionTone;
+}
+
 export interface ReactionSummary {
   emoji: string;
+  label: string;
+  tone: ReactionTone;
   count: number;
   reacted: boolean;
 }

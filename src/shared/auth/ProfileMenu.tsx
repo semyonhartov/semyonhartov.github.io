@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { Link, useLocation } from 'react-router-dom';
-import { M3_SPRING_SNAPPY } from '../theme/motion';
 import { useTheme, type ThemePreference } from '../theme/ThemeProvider';
 import { Icon } from '../ui/Icon';
 import { useAuth } from './AuthProvider';
@@ -171,6 +169,10 @@ export function ProfileMenu() {
 
   const displayName =
     userProfile.username ?? userProfile.email?.split('@')[0] ?? 'Пользователь';
+  const activeThemeIndex = Math.max(
+    0,
+    THEME_ITEMS.findIndex((item) => item.value === preference),
+  );
 
   const accountNotifications: Array<{ id: string; text: string; icon: string }> = [];
   if (userProfile.email && !userProfile.emailVerified) {
@@ -241,28 +243,18 @@ export function ProfileMenu() {
         />
       </button>
 
-      <AnimatePresence>
-        {open && (
-          <>
-            <motion.div
-              key="profile-menu-mobile-scrim"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.16 }}
-              onClick={() => setOpen(false)}
-              className="fixed inset-0 z-40 bg-scrim-overlay backdrop-blur-[2px] sm:hidden"
-            />
-            <motion.div
-              key="profile-menu-panel"
-              role="dialog"
-              aria-label="Меню аккаунта"
-              initial={{ opacity: 0, y: -8, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -6, scale: 0.98 }}
-              transition={M3_SPRING_SNAPPY}
-              className="fixed left-3 right-3 top-[64px] z-50 flex max-h-[calc(100dvh-76px)] flex-col gap-3 overflow-y-auto rounded-m3-xl border border-outline-variant bg-surface-container-high p-4 text-on-surface sm:absolute sm:left-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[340px]"
-            >
+      {open && (
+        <>
+          <div
+            aria-hidden="true"
+            onClick={() => setOpen(false)}
+            className="fixed inset-0 z-40 bg-scrim-overlay sm:hidden"
+          />
+          <div
+            role="dialog"
+            aria-label="Меню аккаунта"
+            className="m3-popover-animate fixed left-3 right-3 top-[64px] z-50 flex max-h-[calc(100dvh-76px)] flex-col gap-3 overflow-y-auto rounded-m3-xl border border-outline-variant bg-surface-container-high p-4 text-on-surface sm:absolute sm:left-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[340px]"
+          >
             {/* User header */}
             <div className="flex items-center gap-3 rounded-m3-lg bg-surface-container-low p-3">
               <UserAvatar src={userProfile.avatarUrl} name={displayName} sizeClass="h-11 w-11" />
@@ -290,10 +282,15 @@ export function ProfileMenu() {
                 <span>{THEME_LABELS_FULL[preference]}</span>
               </div>
               <div
-                className="grid grid-cols-3 rounded-m3-full bg-surface-container p-1"
+                className="relative grid grid-cols-3 rounded-m3-full bg-surface-container p-1"
                 role="radiogroup"
                 aria-label="Переключатель темы оформления"
               >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-m3-full bg-primary transition-transform duration-150 ease-[cubic-bezier(0.2,0,0,1)]"
+                  style={{ transform: `translateX(${activeThemeIndex * 100}%)` }}
+                />
                 {THEME_ITEMS.map((item) => {
                   const active = preference === item.value;
                   return (
@@ -303,21 +300,12 @@ export function ProfileMenu() {
                       role="radio"
                       aria-checked={active}
                       onClick={() => void updatePreferences({ themePreference: item.value })}
-                      className={`relative inline-flex min-h-[38px] items-center justify-center gap-1 rounded-m3-full px-2 text-xs font-medium transition-[color] duration-150 ${
+                      className={`relative z-10 inline-flex min-h-[38px] items-center justify-center gap-1 rounded-m3-full px-2 text-xs font-medium transition-[color] duration-150 ${
                         active ? 'text-on-primary' : 'text-on-surface-variant hover:text-on-surface'
                       }`}
                     >
-                      {active && (
-                        <motion.span
-                          layoutId="profile-theme-pill"
-                          transition={M3_SPRING_SNAPPY}
-                          className="absolute inset-0 rounded-m3-full bg-primary"
-                        />
-                      )}
-                      <span className="relative z-10 inline-flex items-center gap-1">
-                        <Icon name={item.icon} filled={active} size={15} />
-                        <span>{item.label}</span>
-                      </span>
+                      <Icon name={item.icon} filled={active} size={15} />
+                      <span>{item.label}</span>
                     </button>
                   );
                 })}
@@ -497,10 +485,9 @@ export function ProfileMenu() {
               <Icon name="logout" size={18} />
               <span>Выйти из аккаунта</span>
             </button>
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+          </div>
+        </>
+      )}
     </div>
   );
 }

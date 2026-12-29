@@ -57,4 +57,26 @@ test('MusRoulette binds seasonal M3 tokens, loads M3 Expressive fonts/icons, and
   assert.match(html, /\.list-row\s*\{[\s\S]*height:\s*52px;/);
   assert.match(html, /var LS_KEY = 'music-roulette-items-v2';/);
   assert.match(html, /var BACKEND_API = 'https:\/\/musrouletteapi\.onrender\.com\/api\/parse';/);
+  assert.doesNotMatch(html, /backdrop-filter:/, 'scrim uses flat M3 overlay without blur jank');
+  assert.doesNotMatch(html, /100vw/, 'avoids 100vw horizontal jump');
+});
+
+test('Main site and shared UI have zero broken Tailwind CSS-var opacity modifiers, zero body overflow lock, and zero backdrop-blur jank', () => {
+  const sharedAndPages = [
+    ...collectSourceFiles(path.join(ROOT, 'src/shared')),
+    ...collectSourceFiles(path.join(ROOT, 'src/pages')),
+  ];
+  const brokenAlphaRe =
+    /(?:bg|text|border|ring|placeholder:text)-(?:surface|on-surface|primary|on-primary|secondary|on-secondary|tertiary|on-tertiary|error|on-error|outline|scrim|background)[a-z-]*\/[0-9]+/;
+
+  for (const file of sharedAndPages) {
+    const content = fs.readFileSync(file, 'utf8');
+    const rel = path.relative(ROOT, file);
+    assert.doesNotMatch(content, brokenAlphaRe, `${rel} must not use invalid Tailwind v3 alpha on CSS var color`);
+    assert.doesNotMatch(content, /backdrop-blur/, `${rel} must not use backdrop-blur on headers/scrims`);
+    assert.doesNotMatch(content, /document\.body\.style\.overflow\s*=/, `${rel} must lock <html>, not <body>`);
+  }
+
+  const taModal = fs.readFileSync(path.join(ROOT, 'src/apps/trackadvent/src/ui/Modal.tsx'), 'utf8');
+  assert.doesNotMatch(taModal, /document\.body\.style\.overflow\s*=/, 'TrackAdvent Modal locks <html>, not <body>');
 });

@@ -3,7 +3,7 @@ import { useContent } from '../content/ContentProvider';
 import {
   computePollPercentages,
   formatRuDate,
-  POST_REACTION_EMOJIS,
+  POST_REACTION_OPTIONS,
 } from '../content/seedData';
 import type { NewsPost } from '../content/types';
 import { ContainerTransformModal } from './ContainerTransformModal';
@@ -28,7 +28,7 @@ export function PostDetailModal({ post, layoutIdPrefix, onClose }: PostDetailMod
     voteInPoll,
   } = useContent();
 
-  const reactions = post ? getReactions('post', post.id, POST_REACTION_EMOJIS) : [];
+  const reactions = post ? getReactions('post', post.id, POST_REACTION_OPTIONS) : [];
   const fav = post ? isFavorite('post', post.id) : false;
   const poll =
     post && post.pollOptions

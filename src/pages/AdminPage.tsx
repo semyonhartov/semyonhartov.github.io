@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Navigate } from 'react-router-dom';
 import migrationSql from '../../supabase/migrations/202612300001_main_site_cms.sql?raw';
+import restoreCreativeSql from '../../supabase/restore_creative.sql?raw';
 import { resolveAdminRouteAccess } from '../shared/auth/authHelpers';
 import { useAuth } from '../shared/auth/AuthProvider';
 import { hasStoredSupabaseSession, isSupabaseConfigured } from '../shared/auth/supabaseClient';
@@ -123,7 +124,9 @@ export default function AdminPage() {
     text: string;
   } | null>(null);
   const [seedBusy, setSeedBusy] = useState(false);
+  const [restoreCreativeBusy, setRestoreCreativeBusy] = useState(false);
   const [sqlCopied, setSqlCopied] = useState(false);
+  const [creativeSqlCopied, setCreativeSqlCopied] = useState(false);
 
   const access = resolveAdminRouteAccess({
     authLoading,
@@ -392,11 +395,36 @@ export default function AdminPage() {
     }
   }
 
+  async function handleRestoreCreative() {
+    setRestoreCreativeBusy(true);
+    try {
+      const res = await content.restoreCreativeFromSeed();
+      if (res.error) {
+        showStatus('error', `Ошибка восстановления: ${res.error}`);
+      } else if (res.inserted === 0) {
+        showStatus('info', 'Все стартовые материалы «Творчества» уже на месте.');
+      } else {
+        showStatus('success', `Восстановлено стартовых материалов: ${res.inserted}`);
+      }
+    } finally {
+      setRestoreCreativeBusy(false);
+    }
+  }
+
   function copyMigrationSql() {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       void navigator.clipboard.writeText(migrationSql).then(() => {
         setSqlCopied(true);
         window.setTimeout(() => setSqlCopied(false), 2000);
+      });
+    }
+  }
+
+  function copyRestoreCreativeSql() {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(restoreCreativeSql).then(() => {
+        setCreativeSqlCopied(true);
+        window.setTimeout(() => setCreativeSqlCopied(false), 2000);
       });
     }
   }
@@ -934,14 +962,37 @@ export default function AdminPage() {
             <h2 className="m-0 font-display text-lg font-semibold text-on-surface">
               Творчество ({content.creative.length})
             </h2>
-            <button
-              type="button"
-              onClick={openNewCreative}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-m3-full bg-primary px-5 text-sm font-medium text-on-primary transition-[border-radius] duration-150 active:rounded-m3-md"
-            >
-              <Icon name="add" size={18} />
-              <span>Новый материал</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={restoreCreativeBusy}
+                onClick={() => void handleRestoreCreative()}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-m3-full border border-outline-variant bg-surface-container px-4 text-xs font-medium text-on-surface transition-[background-color,border-radius] duration-150 hover:bg-surface-container-high active:rounded-m3-md disabled:opacity-50 sm:text-sm"
+              >
+                <Icon name="restore" size={18} />
+                <span>
+                  {restoreCreativeBusy ? 'Восстанавливаем...' : 'Восстановить стартовые материалы'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={copyRestoreCreativeSql}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-m3-full border border-outline-variant bg-surface-container-low px-4 text-xs font-medium text-on-surface transition-[background-color,border-radius] duration-150 hover:bg-surface-container-high active:rounded-m3-md sm:text-sm"
+              >
+                <Icon name={creativeSqlCopied ? 'check' : 'content_copy'} size={17} />
+                <span>
+                  {creativeSqlCopied ? 'SQL скопирован' : 'Скопировать SQL для Творчества'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={openNewCreative}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-m3-full bg-primary px-5 text-sm font-medium text-on-primary transition-[border-radius] duration-150 active:rounded-m3-md"
+              >
+                <Icon name="add" size={18} />
+                <span>Новый материал</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-col gap-2.5">
@@ -1051,6 +1102,17 @@ export default function AdminPage() {
               >
                 <Icon name={sqlCopied ? 'check' : 'content_copy'} size={18} />
                 <span>{sqlCopied ? 'SQL скопирован' : 'Скопировать SQL-миграцию'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={copyRestoreCreativeSql}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-m3-full border border-outline-variant bg-surface-container px-4 text-sm font-medium text-on-surface hover:bg-surface-container-high"
+              >
+                <Icon name={creativeSqlCopied ? 'check' : 'content_copy'} size={18} />
+                <span>
+                  {creativeSqlCopied ? 'SQL скопирован' : 'Скопировать SQL для Творчества'}
+                </span>
               </button>
             </div>
           </div>
