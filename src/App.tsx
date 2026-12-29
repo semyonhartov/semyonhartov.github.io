@@ -3,7 +3,6 @@ import { MotionConfig } from 'framer-motion';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import TemplateEntry from './apps/_template/TemplateEntry';
 import { AboutPage } from './pages/AboutPage';
-import { AdminPlaceholderPage } from './pages/AdminPlaceholderPage';
 import { CreativePage } from './pages/CreativePage';
 import { EnergyPage } from './pages/EnergyPage';
 import { HomePage } from './pages/HomePage';
@@ -16,6 +15,7 @@ import { ThemeProvider } from './shared/theme/ThemeProvider';
 import { Icon } from './shared/ui/Icon';
 import { MainShell } from './shared/ui/MainShell';
 
+const AdminPage = lazy(() => import('./pages/AdminPage'));
 const TrackAdventEntry = lazy(() => import('./apps/trackadvent/TrackAdventEntry'));
 const RouletteEntry = lazy(() => import('./apps/roulette/RouletteEntry'));
 
@@ -68,7 +68,7 @@ export default function App() {
                     <Route path="/energy" element={<EnergyPage />} />
                     <Route path="/links" element={<LinksPage />} />
                     <Route path="/about" element={<AboutPage />} />
-                    <Route path="/admin" element={<AdminPlaceholderPage />} />
+                    <Route path="/admin" element={<AdminPage />} />
                   </Route>
 
                   <Route path="/_template" element={<TemplateEntry />} />

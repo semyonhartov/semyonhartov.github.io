@@ -174,3 +174,13 @@ export function resolveTemplateRouteAccess(params: {
   if (params.authLoading && params.hasStoredSession) return 'wait';
   return 'redirect';
 }
+
+export function resolveAdminRouteAccess(params: {
+  authLoading: boolean;
+  hasStoredSession: boolean;
+  role: UserRole | null;
+}): TemplateAccessDecision {
+  if (params.role === 'admin') return 'allow';
+  if (params.authLoading && params.hasStoredSession) return 'wait';
+  return 'redirect';
+}
