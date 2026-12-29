@@ -1,0 +1,203 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ==========================================================================
+   hartov.ru — Material Design 3 Expressive Tokens (Dux Shell density)
+   Fallback values match Winter HCT SchemeTonalSpot; ThemeProvider hydrates
+   exact seasonal tokens synchronously on mount.
+   ========================================================================== */
+
+:root {
+  /* Typography */
+  --md-sys-typescale-display-font: 'Unbounded', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --md-sys-typescale-body-font: 'Google Sans', 'Google Sans Text', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --md-sys-typescale-mono-font: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --md-sys-icon-font: 'Material Symbols Rounded';
+
+  /* Expressive Shape Scale */
+  --md-sys-shape-corner-none: 0px;
+  --md-sys-shape-corner-xs: 6px;
+  --md-sys-shape-corner-sm: 10px;
+  --md-sys-shape-corner-md: 14px;
+  --md-sys-shape-corner-lg: 16px;
+  --md-sys-shape-corner-xl: 24px;
+  --md-sys-shape-corner-full: 9999px;
+
+  /* Motion */
+  --md-sys-motion-easing-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --md-sys-motion-easing-standard: cubic-bezier(0.2, 0, 0, 1);
+  --md-sys-motion-duration-short: 160ms;
+  --md-sys-motion-duration-medium: 260ms;
+
+  /* Layout */
+  --md-sys-layout-max-width: 1240px;
+  --md-sys-layout-drawer-width: 268px;
+  --md-sys-layout-gutter: clamp(16px, 3vw, 32px);
+}
+
+/* Light fallback (Winter HCT SchemeTonalSpot #0284C7) */
+:root,
+:root[data-theme='light'] {
+  --md-sys-color-primary: #2c638b;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #cce5ff;
+  --md-sys-color-on-primary-container: #001d31;
+  --md-sys-color-secondary: #51606f;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #d4e4f6;
+  --md-sys-color-on-secondary-container: #0d1d2a;
+  --md-sys-color-tertiary: #67587a;
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: #eddcff;
+  --md-sys-color-on-tertiary-container: #221534;
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
+  --md-sys-color-background: #f7f9ff;
+  --md-sys-color-on-background: #181c20;
+  --md-sys-color-surface: #f7f9ff;
+  --md-sys-color-surface-dim: #d8dae0;
+  --md-sys-color-surface-bright: #f7f9ff;
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #f1f4f9;
+  --md-sys-color-surface-container: #ebeef3;
+  --md-sys-color-surface-container-high: #e6e8ee;
+  --md-sys-color-surface-container-highest: #e0e2e8;
+  --md-sys-color-on-surface: #181c20;
+  --md-sys-color-surface-variant: #dee3eb;
+  --md-sys-color-on-surface-variant: #42474e;
+  --md-sys-color-outline: #72777f;
+  --md-sys-color-outline-variant: #c2c7ce;
+  --md-sys-color-inverse-surface: #2d3135;
+  --md-sys-color-inverse-on-surface: #eff1f6;
+  --md-sys-color-inverse-primary: #99ccfa;
+  --md-sys-color-scrim: #000000;
+  --md-sys-color-shadow: #000000;
+  --md-sys-color-surface-tint: #2c638b;
+}
+
+/* Dark fallback (Winter HCT SchemeTonalSpot #0284C7) */
+:root[data-theme='dark'] {
+  --md-sys-color-primary: #99ccfa;
+  --md-sys-color-on-primary: #003351;
+  --md-sys-color-primary-container: #074b72;
+  --md-sys-color-on-primary-container: #cce5ff;
+  --md-sys-color-secondary: #b8c8da;
+  --md-sys-color-on-secondary: #233240;
+  --md-sys-color-secondary-container: #394857;
+  --md-sys-color-on-secondary-container: #d4e4f6;
+  --md-sys-color-tertiary: #d1bfe7;
+  --md-sys-color-on-tertiary: #372a4a;
+  --md-sys-color-tertiary-container: #4e4161;
+  --md-sys-color-on-tertiary-container: #eddcff;
+  --md-sys-color-error: #ffb4ab;
+  --md-sys-color-on-error: #690005;
+  --md-sys-color-error-container: #93000a;
+  --md-sys-color-on-error-container: #ffdad6;
+  --md-sys-color-background: #101418;
+  --md-sys-color-on-background: #e0e2e8;
+  --md-sys-color-surface: #101418;
+  --md-sys-color-surface-dim: #101418;
+  --md-sys-color-surface-bright: #36393e;
+  --md-sys-color-surface-container-lowest: #0b0f12;
+  --md-sys-color-surface-container-low: #181c20;
+  --md-sys-color-surface-container: #1c2024;
+  --md-sys-color-surface-container-high: #272a2e;
+  --md-sys-color-surface-container-highest: #313539;
+  --md-sys-color-on-surface: #e0e2e8;
+  --md-sys-color-surface-variant: #42474e;
+  --md-sys-color-on-surface-variant: #c2c7ce;
+  --md-sys-color-outline: #8c9198;
+  --md-sys-color-outline-variant: #42474e;
+  --md-sys-color-inverse-surface: #e0e2e8;
+  --md-sys-color-inverse-on-surface: #2d3135;
+  --md-sys-color-inverse-primary: #2c638b;
+  --md-sys-color-scrim: #000000;
+  --md-sys-color-shadow: #000000;
+  --md-sys-color-surface-tint: #99ccfa;
+}
+
+/* ==========================================================================
+   Base document defaults & accessibility floor
+   ========================================================================== */
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    min-height: 100%;
+    overflow-x: clip;
+    background-color: var(--md-sys-color-surface);
+    color: var(--md-sys-color-on-surface);
+    font-family: var(--md-sys-typescale-body-font);
+    font-size: 16px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  #root {
+    min-height: 100dvh;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--md-sys-typescale-display-font);
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    overflow-wrap: break-word;
+    min-width: 0;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--md-sys-color-primary);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background-color: var(--md-sys-color-primary-container);
+    color: var(--md-sys-color-on-primary-container);
+  }
+}
+
+/* Material Symbols Rounded optical box (prevents layout shift and raw ligature flash) */
+.material-symbols-rounded {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1em;
+  height: 1em;
+  overflow: hidden;
+  flex-shrink: 0;
+  font-family: var(--md-sys-icon-font);
+  font-weight: normal;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  font-variation-settings:
+    'FILL' var(--ms-fill, 0),
+    'wght' var(--ms-wght, 400),
+    'GRAD' 0,
+    'opsz' var(--ms-opsz, 24);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
