@@ -2,8 +2,16 @@ import { lazy, Suspense } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import TemplateEntry from './apps/_template/TemplateEntry';
-import { SystemFoundationPage } from './pages/SystemFoundationPage';
+import { AboutPage } from './pages/AboutPage';
+import { AdminPlaceholderPage } from './pages/AdminPlaceholderPage';
+import { CreativePage } from './pages/CreativePage';
+import { EnergyPage } from './pages/EnergyPage';
+import { HomePage } from './pages/HomePage';
+import { LinksPage } from './pages/LinksPage';
+import { NewsPage } from './pages/NewsPage';
+import { ProjectsPage } from './pages/ProjectsPage';
 import { AuthProvider } from './shared/auth/AuthProvider';
+import { ContentProvider } from './shared/content/ContentProvider';
 import { ThemeProvider } from './shared/theme/ThemeProvider';
 import { Icon } from './shared/ui/Icon';
 import { MainShell } from './shared/ui/MainShell';
@@ -49,32 +57,34 @@ export default function App() {
       <ThemeProvider>
         <BrowserRouter>
           <AuthProvider>
-            <Suspense fallback={<RouteLoadingFallback />}>
-              <Routes>
-                <Route element={<MainShell />}>
-                  <Route path="/" element={<SystemFoundationPage />} />
-                  <Route path="/news" element={<SystemFoundationPage />} />
-                  <Route path="/projects" element={<SystemFoundationPage />} />
-                  <Route path="/creative" element={<SystemFoundationPage />} />
-                  <Route path="/energy" element={<SystemFoundationPage />} />
-                  <Route path="/links" element={<SystemFoundationPage />} />
-                  <Route path="/about" element={<SystemFoundationPage />} />
-                  <Route path="/admin" element={<SystemFoundationPage />} />
-                </Route>
+            <ContentProvider>
+              <Suspense fallback={<RouteLoadingFallback />}>
+                <Routes>
+                  <Route element={<MainShell />}>
+                    <Route path="/" element={<HomePage />} />
+                    <Route path="/news" element={<NewsPage />} />
+                    <Route path="/projects" element={<ProjectsPage />} />
+                    <Route path="/creative" element={<CreativePage />} />
+                    <Route path="/energy" element={<EnergyPage />} />
+                    <Route path="/links" element={<LinksPage />} />
+                    <Route path="/about" element={<AboutPage />} />
+                    <Route path="/admin" element={<AdminPlaceholderPage />} />
+                  </Route>
 
-                <Route path="/_template" element={<TemplateEntry />} />
-                <Route path="/trackadvent/*" element={<TrackAdventEntry />} />
-                <Route path="/roulette/*" element={<RouletteEntry />} />
+                  <Route path="/_template" element={<TemplateEntry />} />
+                  <Route path="/trackadvent/*" element={<TrackAdventEntry />} />
+                  <Route path="/roulette/*" element={<RouletteEntry />} />
 
-                {/* Обратная совместимость со старыми URL */}
-                <Route path="/creativity" element={<Navigate replace to="/creative" />} />
-                <Route path="/energy-drinks" element={<Navigate replace to="/energy" />} />
-                <Route path="/setup" element={<Navigate replace to="/about" />} />
-                <Route path="/calendar/*" element={<Navigate replace to="/trackadvent" />} />
+                  {/* Обратная совместимость со старыми URL */}
+                  <Route path="/creativity" element={<Navigate replace to="/creative" />} />
+                  <Route path="/energy-drinks" element={<Navigate replace to="/energy" />} />
+                  <Route path="/setup" element={<Navigate replace to="/about" />} />
+                  <Route path="/calendar/*" element={<Navigate replace to="/trackadvent" />} />
 
-                <Route path="*" element={<NotFoundPage />} />
-              </Routes>
-            </Suspense>
+                  <Route path="*" element={<NotFoundPage />} />
+                </Routes>
+              </Suspense>
+            </ContentProvider>
           </AuthProvider>
         </BrowserRouter>
       </ThemeProvider>
