@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test tests/ src/apps/trackadvent/tests/"
+    "test": "node scripts/run-tests.mjs"
   },
   "dependencies": {
     "@material/material-color-utilities": "^0.2.7",

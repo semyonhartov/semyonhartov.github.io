@@ -32,11 +32,19 @@ test('seed data preserves real drinks, platforms, setup, creative items, and sub
   );
 
   assert.equal(SEED_CREATIVE.length, 6);
-  const restoreSql = fs.readFileSync(path.join(ROOT, 'supabase/restore_creative.sql'), 'utf8');
+  const restoreSql = fs.readFileSync(path.join(ROOT, 'sql/restore_creative.sql'), 'utf8');
   assert.match(restoreSql, /where not exists/i);
   for (const item of SEED_CREATIVE) {
     assert.ok(restoreSql.includes(item.url), `restore_creative.sql includes ${item.url}`);
   }
+  const cmsSqlPath = path.join(ROOT, 'sql/202612300001_main_site_cms.sql');
+  assert.equal(fs.existsSync(cmsSqlPath), true);
+  assert.match(fs.readFileSync(cmsSqlPath, 'utf8'), /create table if not exists public\.posts/i);
+  assert.equal(
+    fs.existsSync(path.join(ROOT, 'supabase')),
+    false,
+    'public Pages repo must not keep supabase/migrations to avoid Supabase GitHub Integration conflicts',
+  );
 
   const paths = SEED_PROJECTS.map((p) => p.internalPath).filter(Boolean);
   assert.ok(paths.includes('/trackadvent'), 'TrackAdvent listed in /projects');
