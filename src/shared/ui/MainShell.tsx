@@ -289,7 +289,7 @@ export function MainShell() {
             key="mobile-drawer-scrim"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            exit={{ opacity: 0, pointerEvents: 'none' }}
             transition={{ duration: 0.18 }}
             className="fixed inset-0 z-50 bg-scrim-overlay lg:hidden"
             onClick={(event) => {

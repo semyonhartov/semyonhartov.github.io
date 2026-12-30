@@ -11,10 +11,14 @@ import {
 import type { Session, User } from '@supabase/supabase-js';
 import { useTheme, type ThemePreference } from '../theme/ThemeProvider';
 import {
+  classifyLoginIdentifier,
   formatSiteAuthErrorRu,
   getSiteAuthRedirectUrl,
+  normalizeOtpCode,
   normalizeUserProfile,
   validateAvatarUrlInput,
+  validateEmailInput,
+  validateOtpCodeInput,
   validateUsernameInput,
   type OAuthProvider,
   type UserProfile,
@@ -29,6 +33,12 @@ export interface AuthNotice {
   message: string;
 }
 
+export interface SignInResult {
+  error: string | null;
+  needsEmailConfirmation?: boolean;
+  resolvedEmail?: string;
+}
+
 interface AuthContextValue {
   isConfigured: boolean;
   session: Session | null;
@@ -41,14 +51,18 @@ interface AuthContextValue {
   closeAuthModal: () => void;
   authNotice: AuthNotice | null;
   clearAuthNotice: () => void;
-  signInWithEmail: (
-    email: string,
-    password: string,
-  ) => Promise<{ error: string | null; needsEmailConfirmation?: boolean }>;
+  signInWithIdentifier: (identifier: string, password: string) => Promise<SignInResult>;
+  signInWithEmail: (identifier: string, password: string) => Promise<SignInResult>;
   signUpWithEmail: (
     email: string,
     password: string,
+    nickname: string,
   ) => Promise<{ error: string | null; needsEmailConfirmation: boolean }>;
+  verifySignupOtp: (
+    email: string,
+    code: string,
+    nickname?: string,
+  ) => Promise<{ error: string | null }>;
   resendSignupConfirmation: (email: string) => Promise<{ error: string | null }>;
   signInWithOAuth: (provider: OAuthProvider) => Promise<{ error: string | null }>;
   signOut: () => Promise<void>;
@@ -87,6 +101,13 @@ function readDevPreviewProfile(): UserProfile | null {
   }
 }
 
+function isMissingRpcError(error: { code?: string; message?: string } | null | undefined, fnName: string): boolean {
+  if (!error) return false;
+  if (error.code === 'PGRST202' || error.code === '42883') return true;
+  const msg = (error.message ?? '').toLowerCase();
+  return msg.includes('could not find the function') || msg.includes(fnName.toLowerCase());
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const { setPreference } = useTheme();
   const [devPreviewProfile, setDevPreviewProfile] = useState<UserProfile | null>(readDevPreviewProfile);
@@ -100,6 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const profileReqRef = useRef(0);
   const themeSyncedForUserRef = useRef<string | null>(null);
+  const nicknameSyncedForUserRef = useRef<string | null>(null);
   const loadedUserIdRef = useRef<string | null>(null);
   const loadedEmailConfirmedRef = useRef<string | null>(null);
 
@@ -128,10 +150,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         if (reqId !== profileReqRef.current) return;
 
-        const row =
+        let row =
           !profileResult.error && profileResult.data
-            ? (profileResult.data as Record<string, unknown>)
+            ? ({ ...(profileResult.data as Record<string, unknown>) } as Record<string, unknown>)
             : null;
+
+        // If user chose a nickname during registration and DB trigger hasn't persisted it yet,
+        // sync it once automatically via the authoritative set_nickname RPC.
+        const rawMetaNick =
+          typeof targetUser.user_metadata?.nickname === 'string'
+            ? targetUser.user_metadata.nickname.trim().normalize('NFC')
+            : '';
+        if (
+          (!row || !row.nickname) &&
+          rawMetaNick &&
+          !validateUsernameInput(rawMetaNick) &&
+          nicknameSyncedForUserRef.current !== targetUser.id
+        ) {
+          nicknameSyncedForUserRef.current = targetUser.id;
+          const syncRes = await supabaseClient.rpc('set_nickname', { p_nickname: rawMetaNick });
+          if (reqId !== profileReqRef.current) return;
+          if (!syncRes.error) {
+            row = { ...(row ?? {}), nickname: rawMetaNick };
+          }
+        }
 
         const normalized = normalizeUserProfile(targetUser, row, adminResult);
         loadedUserIdRef.current = targetUser.id;
@@ -255,6 +297,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
       } else {
         themeSyncedForUserRef.current = null;
+        nicknameSyncedForUserRef.current = null;
         loadedUserIdRef.current = null;
         loadedEmailConfirmedRef.current = null;
         setUserProfile(null);
@@ -272,39 +315,187 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const closeAuthModal = useCallback(() => setAuthModalOpen(false), []);
   const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
 
-  const signInWithEmail = useCallback(async (email: string, password: string) => {
-    if (!supabaseClient) {
-      return { error: 'Supabase не настроен в окружении' };
-    }
-    const { error } = await supabaseClient.auth.signInWithPassword({ email, password });
-    if (error) {
-      const needsEmailConfirmation = error.message.toLowerCase().includes('email not confirmed');
-      return { error: formatSiteAuthErrorRu(error.message), needsEmailConfirmation };
-    }
-    return { error: null };
-  }, []);
+  const signInWithIdentifier = useCallback(
+    async (rawIdentifier: string, password: string): Promise<SignInResult> => {
+      const parsed = classifyLoginIdentifier(rawIdentifier);
+      if (parsed.kind === 'invalid') {
+        return { error: parsed.error };
+      }
+      if (!password) {
+        return { error: 'Введите пароль' };
+      }
+      if (!supabaseClient) {
+        return { error: 'Supabase не настроен в окружении' };
+      }
 
-  const signUpWithEmail = useCallback(async (email: string, password: string) => {
-    if (!supabaseClient) {
-      return { error: 'Supabase не настроен в окружении', needsEmailConfirmation: false };
-    }
-    const { data, error } = await supabaseClient.auth.signUp({
-      email,
-      password,
-      options: { emailRedirectTo: getSiteAuthRedirectUrl() },
-    });
-    if (error) {
-      return { error: formatSiteAuthErrorRu(error.message), needsEmailConfirmation: false };
-    }
-    const confirmed = Boolean(data.user?.email_confirmed_at);
-    return { error: null, needsEmailConfirmation: !confirmed };
-  }, []);
+      let targetEmail = parsed.value;
+      if (parsed.kind === 'nickname') {
+        const { data: resolved, error: resolveErr } = await supabaseClient.rpc(
+          'resolve_email_by_nickname',
+          { p_nickname: parsed.value },
+        );
+        if (resolveErr) {
+          if (isMissingRpcError(resolveErr, 'resolve_email_by_nickname')) {
+            return {
+              error:
+                'Для входа по никнейму выполните обновлённый SQL-скрипт для Auth в Supabase SQL Editor (или войдите по почте).',
+            };
+          }
+          return { error: formatSiteAuthErrorRu(resolveErr.message) };
+        }
+        if (typeof resolved !== 'string' || !resolved.trim()) {
+          return { error: 'Неверный email, никнейм или пароль' };
+        }
+        targetEmail = resolved.trim();
+      }
+
+      const { error } = await supabaseClient.auth.signInWithPassword({
+        email: targetEmail,
+        password,
+      });
+      if (error) {
+        const needsEmailConfirmation = error.message.toLowerCase().includes('email not confirmed');
+        return {
+          error: formatSiteAuthErrorRu(error.message),
+          needsEmailConfirmation,
+          resolvedEmail: needsEmailConfirmation ? targetEmail : undefined,
+        };
+      }
+      return { error: null };
+    },
+    [],
+  );
+
+  const signUpWithEmail = useCallback(
+    async (rawEmail: string, password: string, rawNickname: string) => {
+      const nicknameError = validateUsernameInput(rawNickname);
+      if (nicknameError) {
+        return { error: nicknameError, needsEmailConfirmation: false };
+      }
+      const emailError = validateEmailInput(rawEmail);
+      if (emailError) {
+        return { error: emailError, needsEmailConfirmation: false };
+      }
+      if (!password || password.length < 6) {
+        return {
+          error: 'Пароль должен содержать минимум 6 символов',
+          needsEmailConfirmation: false,
+        };
+      }
+      if (!supabaseClient) {
+        return { error: 'Supabase не настроен в окружении', needsEmailConfirmation: false };
+      }
+
+      const cleanNickname = rawNickname.trim().normalize('NFC');
+      const cleanEmail = rawEmail.trim();
+
+      // Pre-check nickname availability when RPC is deployed so duplicate nicknames fail before sending email.
+      const availRes = await supabaseClient.rpc('check_nickname_available', {
+        p_nickname: cleanNickname,
+      });
+      if (!availRes.error && availRes.data === false) {
+        return { error: 'Этот никнейм уже занят', needsEmailConfirmation: false };
+      }
+
+      const { data, error } = await supabaseClient.auth.signUp({
+        email: cleanEmail,
+        password,
+        options: {
+          emailRedirectTo: getSiteAuthRedirectUrl(),
+          data: {
+            nickname: cleanNickname,
+            username: cleanNickname,
+            display_name: cleanNickname,
+          },
+        },
+      });
+      if (error) {
+        return { error: formatSiteAuthErrorRu(error.message), needsEmailConfirmation: false };
+      }
+
+      // Supabase returns identities: [] when Confirm Email is ON and the email is already registered.
+      if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
+        return {
+          error: 'Аккаунт с этим email уже зарегистрирован. Перейдите на вкладку «Вход».',
+          needsEmailConfirmation: false,
+        };
+      }
+
+      if (data.session && data.user) {
+        nicknameSyncedForUserRef.current = data.user.id;
+        await supabaseClient.rpc('set_nickname', { p_nickname: cleanNickname });
+        await loadUserProfile(data.user);
+        setAuthNotice({ kind: 'success', message: 'Аккаунт создан. Добро пожаловать!' });
+        return { error: null, needsEmailConfirmation: false };
+      }
+
+      const confirmed = Boolean(data.user?.email_confirmed_at);
+      return { error: null, needsEmailConfirmation: !confirmed };
+    },
+    [loadUserProfile],
+  );
+
+  const verifySignupOtp = useCallback(
+    async (rawEmail: string, rawCode: string, pendingNickname?: string) => {
+      const emailError = validateEmailInput(rawEmail);
+      if (emailError) return { error: emailError };
+      const codeError = validateOtpCodeInput(rawCode);
+      if (codeError) return { error: codeError };
+      if (!supabaseClient) {
+        return { error: 'Supabase не настроен в окружении' };
+      }
+
+      const cleanEmail = rawEmail.trim();
+      const cleanCode = normalizeOtpCode(rawCode);
+
+      const { data, error } = await supabaseClient.auth.verifyOtp({
+        email: cleanEmail,
+        token: cleanCode,
+        type: 'signup',
+      });
+      if (error) {
+        return { error: formatSiteAuthErrorRu(error.message) };
+      }
+
+      const verifiedUser = data.user ?? data.session?.user ?? null;
+      const candidateNick = (
+        pendingNickname?.trim() ||
+        (typeof verifiedUser?.user_metadata?.nickname === 'string'
+          ? verifiedUser.user_metadata.nickname.trim()
+          : '')
+      ).normalize('NFC');
+
+      let nicknameConflict = false;
+      if (verifiedUser && candidateNick && !validateUsernameInput(candidateNick)) {
+        nicknameSyncedForUserRef.current = verifiedUser.id;
+        const nickRes = await supabaseClient.rpc('set_nickname', { p_nickname: candidateNick });
+        if (nickRes.error && nickRes.error.message.toLowerCase().includes('занят')) {
+          nicknameConflict = true;
+        }
+      }
+
+      if (verifiedUser) {
+        await loadUserProfile(verifiedUser);
+      }
+
+      setAuthNotice({
+        kind: nicknameConflict ? 'info' : 'success',
+        message: nicknameConflict
+          ? 'Почта подтверждена, но выбранный никнейм уже заняли. Выберите другой в меню профиля.'
+          : 'Почта подтверждена. Вы вошли в аккаунт.',
+      });
+      return { error: null };
+    },
+    [loadUserProfile],
+  );
 
   const resendSignupConfirmation = useCallback(async (email: string) => {
+    const emailError = validateEmailInput(email);
+    if (emailError) return { error: emailError };
     if (!supabaseClient) return { error: 'Supabase не настроен в окружении' };
     const { error } = await supabaseClient.auth.resend({
       type: 'signup',
-      email,
+      email: email.trim(),
       options: { emailRedirectTo: getSiteAuthRedirectUrl() },
     });
     return { error: error ? formatSiteAuthErrorRu(error.message) : null };
@@ -335,6 +526,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!supabaseClient) return;
     await supabaseClient.auth.signOut();
     themeSyncedForUserRef.current = null;
+    nicknameSyncedForUserRef.current = null;
     setSession(null);
     setUser(null);
     setUserProfile(null);
@@ -458,8 +650,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       closeAuthModal,
       authNotice,
       clearAuthNotice,
-      signInWithEmail,
+      signInWithIdentifier,
+      signInWithEmail: signInWithIdentifier,
       signUpWithEmail,
+      verifySignupOtp,
       resendSignupConfirmation,
       signInWithOAuth,
       signOut,
@@ -477,8 +671,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       closeAuthModal,
       authNotice,
       clearAuthNotice,
-      signInWithEmail,
+      signInWithIdentifier,
       signUpWithEmail,
+      verifySignupOtp,
       resendSignupConfirmation,
       signInWithOAuth,
       signOut,

@@ -1,13 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
+  classifyLoginIdentifier,
   formatSiteAuthErrorRu,
   getSiteAuthRedirectUrl,
+  normalizeOtpCode,
   normalizeUserProfile,
   resolveTemplateRouteAccess,
   validateAvatarUrlInput,
+  validateEmailInput,
+  validateOtpCodeInput,
   validateUsernameInput,
 } from '../src/shared/auth/authHelpers.ts';
+
+const ROOT = new URL('..', import.meta.url).pathname;
 
 test('normalizeUserProfile supports live TrackAdvent profiles (nickname, is_admin) and extended columns', () => {
   const baseUser = {
@@ -45,26 +53,58 @@ test('normalizeUserProfile supports live TrackAdvent profiles (nickname, is_admi
   assert.equal(fromRpcAdmin.notificationsEnabled, true);
 
   const regularUser = normalizeUserProfile(
-    { ...baseUser, user_metadata: { preferred_username: 'guest_dev' } },
+    { ...baseUser, user_metadata: { nickname: 'meloman_42', preferred_username: 'guest_dev' } },
     { role: 'user', is_admin: false },
     false,
   );
   assert.equal(regularUser.role, 'user');
-  assert.equal(regularUser.username, 'guest_dev');
+  assert.equal(regularUser.username, 'meloman_42');
+  assert.equal(regularUser.nickname, null);
 });
 
-test('validateUsernameInput and validateAvatarUrlInput enforce safe rules', () => {
-  assert.equal(validateUsernameInput('semyon_hartov'), null);
+test('validateUsernameInput and validateAvatarUrlInput enforce safe rules including reserved nicknames', () => {
+  assert.equal(validateUsernameInput('music_lover'), null);
   assert.equal(validateUsernameInput('Семён99'), null);
   assert.ok(validateUsernameInput('ab'));
   assert.ok(validateUsernameInput('_bad'));
   assert.ok(validateUsernameInput('bad__nick'));
   assert.ok(validateUsernameInput('bad nick'));
+  assert.match(validateUsernameInput('admin') ?? '', /зарезервирован/);
+  assert.match(validateUsernameInput('semyon_hartov') ?? '', /зарезервирован/);
+  assert.match(validateUsernameInput('https_test') ?? '', /ссылка/);
 
   assert.equal(validateAvatarUrlInput(''), null);
   assert.equal(validateAvatarUrlInput('https://example.com/pic.png'), null);
   assert.ok(validateAvatarUrlInput('javascript:alert(1)'));
   assert.ok(validateAvatarUrlInput('not-a-url'));
+});
+
+test('classifyLoginIdentifier, validateEmailInput, and OTP helpers cover email, nickname, and pasted codes', () => {
+  assert.deepEqual(classifyLoginIdentifier(' user@hartov.ru '), {
+    kind: 'email',
+    value: 'user@hartov.ru',
+  });
+  assert.deepEqual(classifyLoginIdentifier('meloman_42'), {
+    kind: 'nickname',
+    value: 'meloman_42',
+  });
+  assert.deepEqual(classifyLoginIdentifier('_legacy_nick'), {
+    kind: 'nickname',
+    value: '_legacy_nick',
+  });
+  assert.equal(classifyLoginIdentifier('').kind, 'invalid');
+  assert.equal(classifyLoginIdentifier('bad@').kind, 'invalid');
+  assert.equal(classifyLoginIdentifier('ab').kind, 'invalid');
+
+  assert.equal(validateEmailInput('test@example.com'), null);
+  assert.ok(validateEmailInput('not-an-email'));
+
+  assert.equal(normalizeOtpCode('123 456'), '123456');
+  assert.equal(normalizeOtpCode('1234-5678'), '12345678');
+  assert.equal(validateOtpCodeInput('123 456'), null);
+  assert.equal(validateOtpCodeInput('12345678'), null);
+  assert.ok(validateOtpCodeInput('12345'));
+  assert.ok(validateOtpCodeInput('12ab56'));
 });
 
 test('getSiteAuthRedirectUrl returns canonical https://hartov.ru URL in prod and preserves local origin', () => {
@@ -113,8 +153,17 @@ test('resolveTemplateRouteAccess blocks guests immediately in prod, waits for st
   );
 });
 
-test('formatSiteAuthErrorRu translates common Supabase Auth errors', () => {
-  assert.match(formatSiteAuthErrorRu('Invalid login credentials'), /Неверный email или пароль/);
+test('formatSiteAuthErrorRu translates common Supabase Auth & OTP errors', () => {
+  assert.match(formatSiteAuthErrorRu('Invalid login credentials'), /Неверный email, никнейм или пароль/);
   assert.match(formatSiteAuthErrorRu('Email not confirmed'), /не подтверждён/);
   assert.match(formatSiteAuthErrorRu('User already registered'), /уже зарегистрирован/);
+  assert.match(formatSiteAuthErrorRu('Token has expired or is invalid'), /Код подтверждения неверен или устарел/);
+});
+
+test('AuthModal avoids Framer Motion AnimatePresence/layoutId stuck-overlay traps and disables native required tooltips', () => {
+  const modalSrc = fs.readFileSync(path.join(ROOT, 'src/shared/auth/AuthModal.tsx'), 'utf8');
+  assert.doesNotMatch(modalSrc, /AnimatePresence/);
+  assert.doesNotMatch(modalSrc, /layoutId/);
+  assert.match(modalSrc, /noValidate/);
+  assert.match(modalSrc, /one-time-code/);
 });

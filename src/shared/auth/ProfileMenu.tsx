@@ -178,7 +178,7 @@ export function ProfileMenu() {
   if (userProfile.email && !userProfile.emailVerified) {
     accountNotifications.push({
       id: 'verify-email',
-      text: 'Подтвердите адрес электронной почты по ссылке из письма.',
+      text: 'Подтвердите адрес электронной почты кодом или по ссылке из письма.',
       icon: 'mark_email_unread',
     });
   }
