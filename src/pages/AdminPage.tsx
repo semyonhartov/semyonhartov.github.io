@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Navigate } from 'react-router-dom';
-import migrationSql from '../../supabase/migrations/202612300001_main_site_cms.sql?raw';
-import restoreCreativeSql from '../../supabase/restore_creative.sql?raw';
+import migrationSql from '../../sql/202612300001_main_site_cms.sql?raw';
+import restoreCreativeSql from '../../sql/restore_creative.sql?raw';
 import { resolveAdminRouteAccess } from '../shared/auth/authHelpers';
 import { useAuth } from '../shared/auth/AuthProvider';
 import { hasStoredSupabaseSession, isSupabaseConfigured } from '../shared/auth/supabaseClient';
