@@ -1,13 +1,9 @@
 node_modules/
 dist/
-.astro/
-.astro-types/
 .vscode/
 .DS_Store
 *.log
 .env
 .env.*
 !.env.example
-calendar-app/node_modules/
-calendar-app/dist/
-calendar-app/supabase/
+graphify-out/

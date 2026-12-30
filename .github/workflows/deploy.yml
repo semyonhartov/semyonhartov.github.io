@@ -29,24 +29,7 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install calendar dependencies
-        run: npm ci
-        working-directory: calendar-app
-
-      - name: Build
-        run: npm run build
-
-      - name: Prepare calendar mount point
-        run: mkdir -p dist/trackadvent
-
-      - name: Build calendar
-        run: npm run build
-        working-directory: calendar-app
-        env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
-
-      - name: Verify calendar configuration
+      - name: Verify Supabase configuration
         run: |
           test -n "$VITE_SUPABASE_URL" || (echo 'Missing Actions variable VITE_SUPABASE_URL' && exit 1)
           test -n "$VITE_SUPABASE_ANON_KEY" || (echo 'Missing Actions variable VITE_SUPABASE_ANON_KEY' && exit 1)
@@ -54,23 +37,29 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
 
-      - name: Upload artifact
-        uses: actions/configure-pages@v5
+      - name: Run tests
+        run: npm test
 
-      - name: Copy calendar into /trackadvent/
-        run: cp -a calendar-app/dist/. dist/trackadvent/
+      - name: Build unified SPA
+        run: npm run build
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
 
       - name: Verify deployment output
         run: |
           test -f dist/CNAME && test "$(tr -d '\r\n' < dist/CNAME)" = "hartov.ru" || (echo 'Missing or invalid dist/CNAME' && exit 1)
-          test -f dist/trackadvent/index.html || (echo 'Missing dist/trackadvent/index.html' && exit 1)
+          test -f dist/index.html || (echo 'Missing dist/index.html' && exit 1)
+          test -f dist/404.html || (echo 'Missing SPA fallback dist/404.html' && exit 1)
           test -f dist/calendar/index.html || (echo 'Missing legacy redirect dist/calendar/index.html' && exit 1)
 
       - name: Upload pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
-
 
   deploy:
     needs: build

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Семён Хартов — hartov.ru</title>
+    <meta
+      name="description"
+      content="Личная экосистема Семёна Хартова: проекты, новости, творчество, рейтинг энергетиков, TrackAdvent и MusRoulette."
+    />
+    <meta name="author" content="Семён Хартов" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f7f9ff" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="manifest" href="/site.webmanifest" />
+
+    <meta property="og:site_name" content="Семён Хартов" />
+    <meta property="og:title" content="Семён Хартов — hartov.ru" />
+    <meta
+      property="og:description"
+      content="Личная экосистема Семёна Хартова: проекты, новости, творчество, рейтинг энергетиков, TrackAdvent и MusRoulette."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://hartov.ru/" />
+    <meta property="og:locale" content="ru_RU" />
+
+    <!-- Мгновенный редирект старого /calendar и установка темы/сезона до первого кадра (без FOUC) -->
+    <script>
+      (() => {
+        try {
+          var path = window.location.pathname || '';
+          var legacyMatch = path.match(/^\/calendar(?:\/(.*))?$/i);
+          if (legacyMatch) {
+            var rest = legacyMatch[1] || '';
+            if (/^index\.html$/i.test(rest)) rest = '';
+            var targetPath = rest ? '/trackadvent/' + rest : '/trackadvent';
+            var origin = window.location.hostname === 'semyonhartov.github.io' ? 'https://hartov.ru' : '';
+            window.location.replace(origin + targetPath + window.location.search + window.location.hash);
+            return;
+          }
+
+          var stored =
+            localStorage.getItem('hartov-theme-preference') ||
+            localStorage.getItem('theme-preference') ||
+            'system';
+          var prefersDark =
+            typeof window.matchMedia === 'function' &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved =
+            stored === 'light' || stored === 'dark' ? stored : prefersDark ? 'dark' : 'light';
+
+          var month = new Date().getMonth() + 1;
+          var season =
+            month === 12 || month <= 2
+              ? 'winter'
+              : month <= 5
+                ? 'spring'
+                : month <= 8
+                  ? 'summer'
+                  : 'autumn';
+
+          var root = document.documentElement;
+          root.dataset.theme = resolved;
+          root.dataset.season = season;
+          root.style.colorScheme = resolved;
+        } catch (e) {}
+      })();
+    </script>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;500;600;700;800&display=swap"
+    />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Google+Sans:ital,wght@0,400;0,500;0,700;1,400&display=swap"
+    />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..600,0..1,0&display=block"
+    />
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
