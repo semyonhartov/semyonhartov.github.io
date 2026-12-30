@@ -2,6 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolveAdminRouteAccess } from '../src/shared/auth/authHelpers.ts';
 import {
+  buildPostInsertRow,
+  SEED_POSTS,
+  SEED_PROJECTS,
+  selectPinnedProjects,
+} from '../src/shared/content/seedData.ts';
+import {
   isUuid,
   parseEnergyName,
   parseLinkDescription,
@@ -233,4 +239,59 @@ test('energy name and link description serializers round-trip cleanly and isUuid
 
   assert.equal(isUuid('550e8400-e29b-41d4-a716-446655440000'), true);
   assert.equal(isUuid('post-m3-expressive-launch'), false);
+});
+
+test('buildPostInsertRow always sets non-null ISO created_at matching seed post column keys', () => {
+  const newRow = buildPostInsertRow({
+    title: 'Новый пост',
+    content: 'Текст поста',
+    tags: ['Новости'],
+    pollOptions: null,
+    isPublished: true,
+  });
+  const seedRow = buildPostInsertRow({
+    title: SEED_POSTS[0].title,
+    content: SEED_POSTS[0].content,
+    tags: SEED_POSTS[0].tags,
+    pollOptions: SEED_POSTS[0].pollOptions,
+    isPublished: SEED_POSTS[0].isPublished,
+    createdAt: SEED_POSTS[0].createdAt,
+  });
+
+  assert.equal(typeof newRow.created_at, 'string');
+  assert.ok(!Number.isNaN(Date.parse(newRow.created_at)), 'created_at is a valid ISO timestamp');
+  assert.deepEqual(Object.keys(newRow).sort(), Object.keys(seedRow).sort());
+});
+
+test('selectPinnedProjects returns all pinned projects without silently slicing to 3', () => {
+  const extended = [
+    ...SEED_PROJECTS,
+    {
+      id: 'proj-4',
+      title: 'Четвёртый проект',
+      summary: 'Закреплённый проект',
+      details: 'Подробности',
+      tags: ['TypeScript'],
+      status: 'in-progress',
+      year: 2026,
+      icon: 'rocket_launch',
+      demoUrl: 'https://example.com',
+      pinned: true,
+    },
+    {
+      id: 'proj-5',
+      title: 'Незакреплённый проект',
+      summary: 'Скрыт на главной',
+      details: 'Подробности',
+      tags: ['Python'],
+      status: 'completed',
+      year: 2026,
+      icon: 'code',
+      pinned: false,
+    },
+  ];
+  const pinned = selectPinnedProjects(extended);
+  assert.equal(pinned.length, 4);
+  assert.ok(pinned.some((p) => p.id === 'proj-4'));
+  assert.ok(!pinned.some((p) => p.id === 'proj-5'));
 });

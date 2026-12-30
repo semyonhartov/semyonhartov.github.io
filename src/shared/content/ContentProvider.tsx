@@ -32,6 +32,7 @@ import {
 } from './adminValidators';
 import {
   aggregateReactions,
+  buildPostInsertRow,
   SEED_CREATIVE,
   SEED_ENERGY_DRINKS,
   SEED_LINKS,
@@ -170,15 +171,35 @@ function normKey(value: string): string {
   return value.trim().toLowerCase();
 }
 
+const CMS_LIVE_STORAGE_KEY = 'hartov-cms-live';
+
+function readCmsLiveMarker(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(CMS_LIVE_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function writeCmsLiveMarker(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(CMS_LIVE_STORAGE_KEY, 'true');
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function seedPostToRow(p: NewsPost) {
-  return {
+  return buildPostInsertRow({
     title: p.title,
     content: p.content,
     tags: p.tags,
-    poll_options: p.pollOptions,
-    created_at: p.createdAt,
-    is_published: p.isPublished,
-  };
+    pollOptions: p.pollOptions,
+    createdAt: p.createdAt,
+    isPublished: p.isPublished,
+  });
 }
 
 function seedEnergyToRow(d: EnergyDrinkItem) {
@@ -323,6 +344,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
           .from('site_blocks')
           .select('id, section, title, payload, sort_order')
           .order('sort_order', { ascending: true })
+          .order('created_at', { ascending: true })
           .then((r) => r, () => ({ data: null, error: true })),
         sb
           .from('reactions')
@@ -344,10 +366,25 @@ export function ContentProvider({ children }: { children: ReactNode }) {
         creative: false,
       };
 
-      if (!postsRes.error && Array.isArray(postsRes.data) && postsRes.data.length > 0) {
+      const postsOk = !postsRes.error && Array.isArray(postsRes.data);
+      const drinksOk = !drinksRes.error && Array.isArray(drinksRes.data);
+      const linksOk = !linksRes.error && Array.isArray(linksRes.data);
+      const blocksOk = !blocksRes.error && Array.isArray(blocksRes.data);
+
+      const hasAnyDbRows =
+        (postsOk && postsRes.data!.length > 0) ||
+        (drinksOk && drinksRes.data!.length > 0) ||
+        (linksOk && linksRes.data!.length > 0) ||
+        (blocksOk && blocksRes.data!.length > 0);
+      if (hasAnyDbRows) {
+        writeCmsLiveMarker();
+      }
+      const cmsActive = hasAnyDbRows || readCmsLiveMarker();
+
+      if (postsOk && (postsRes.data!.length > 0 || cmsActive)) {
         nextStatus.posts = true;
         setAllPosts(
-          postsRes.data.map((row) => {
+          postsRes.data!.map((row) => {
             const content = String(row.content ?? '');
             const rawPoll = row.poll_options;
             const pollOptions = Array.isArray(rawPoll)
@@ -373,10 +410,10 @@ export function ContentProvider({ children }: { children: ReactNode }) {
         );
       }
 
-      if (!drinksRes.error && Array.isArray(drinksRes.data) && drinksRes.data.length > 0) {
+      if (drinksOk && (drinksRes.data!.length > 0 || cmsActive)) {
         nextStatus.energyDrinks = true;
         setEnergyDrinks(
-          drinksRes.data.map((row) => {
+          drinksRes.data!.map((row) => {
             const parsed = parseEnergyName(String(row.name ?? ''));
             return {
               id: String(row.id),
@@ -391,10 +428,10 @@ export function ContentProvider({ children }: { children: ReactNode }) {
         );
       }
 
-      if (!linksRes.error && Array.isArray(linksRes.data) && linksRes.data.length > 0) {
+      if (linksOk && (linksRes.data!.length > 0 || cmsActive)) {
         nextStatus.usefulLinks = true;
         setUsefulLinks(
-          linksRes.data.map((row) => {
+          linksRes.data!.map((row) => {
             const parsedDesc = parseLinkDescription(String(row.description ?? ''));
             return {
               id: String(row.id),
@@ -408,12 +445,12 @@ export function ContentProvider({ children }: { children: ReactNode }) {
         );
       }
 
-      if (!blocksRes.error && Array.isArray(blocksRes.data) && blocksRes.data.length > 0) {
+      if (blocksOk && (blocksRes.data!.length > 0 || cmsActive)) {
         const bySection = (sec: string) =>
           blocksRes.data!.filter((b) => String(b.section) === sec);
 
         const dbProjects = bySection('projects');
-        if (dbProjects.length > 0) {
+        if (dbProjects.length > 0 || cmsActive) {
           nextStatus.projects = true;
           setProjects(
             dbProjects.map((b) => {
@@ -438,7 +475,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
         }
 
         const dbCreative = bySection('creative');
-        if (dbCreative.length > 0) {
+        if (dbCreative.length > 0 || cmsActive) {
           nextStatus.creative = true;
           setCreative(
             dbCreative.map((b) => {
@@ -462,7 +499,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
         }
 
         const dbPlatforms = bySection('about_platforms');
-        if (dbPlatforms.length > 0) {
+        if (dbPlatforms.length > 0 || cmsActive) {
           nextStatus.platforms = true;
           setPlatforms(
             dbPlatforms.map((b) => {
@@ -480,7 +517,7 @@ export function ContentProvider({ children }: { children: ReactNode }) {
         }
 
         const dbSetup = bySection('about_setup');
-        if (dbSetup.length > 0) {
+        if (dbSetup.length > 0 || cmsActive) {
           nextStatus.setupGroups = true;
           setSetupGroups(
             dbSetup.map((b) => {
@@ -792,25 +829,54 @@ export function ContentProvider({ children }: { children: ReactNode }) {
         : null;
 
       if (useLiveSupabase && supabaseClient) {
-        const rowPayload = {
-          title: cleanTitle,
-          content: cleanContent,
-          tags: cleanTags,
-          poll_options: cleanPoll,
-          is_published: draft.isPublished,
-        };
-        if (!dbSourceStatus.posts) {
-          const otherSeeds = SEED_POSTS.filter((p) => p.id !== existingId).map(seedPostToRow);
-          const res = await supabaseClient.from('posts').insert([...otherSeeds, rowPayload]);
+        if (existingId && isUuid(existingId)) {
+          const updatePayload = {
+            title: cleanTitle,
+            content: cleanContent,
+            tags: cleanTags,
+            poll_options: cleanPoll,
+            is_published: draft.isPublished,
+          };
+          const res = await supabaseClient
+            .from('posts')
+            .update(updatePayload)
+            .eq('id', existingId)
+            .select('id');
           if (res.error) return { error: res.error.message };
+          if (!res.data || res.data.length === 0) {
+            return {
+              error: 'Не удалось обновить пост в Supabase (проверьте права администратора).',
+            };
+          }
+          writeCmsLiveMarker();
           await hydrateFromSupabase();
           return { error: null };
         }
-        const res =
-          existingId && isUuid(existingId)
-            ? await supabaseClient.from('posts').update(rowPayload).eq('id', existingId)
-            : await supabaseClient.from('posts').insert(rowPayload);
+
+        const existingSeedPost = existingId
+          ? allPosts.find((p) => p.id === existingId)
+          : undefined;
+        const insertRow = buildPostInsertRow({
+          title: cleanTitle,
+          content: cleanContent,
+          tags: cleanTags,
+          pollOptions: cleanPoll,
+          isPublished: draft.isPublished,
+          createdAt: existingSeedPost?.createdAt,
+        });
+
+        // Materialize sibling seed posts only when editing an existing local seed post before DB seed;
+        // creating a brand-new post inserts only the new post without resurrecting demo posts.
+        const rowsToInsert =
+          !dbSourceStatus.posts && existingId && !isUuid(existingId)
+            ? [...SEED_POSTS.filter((p) => p.id !== existingId).map(seedPostToRow), insertRow]
+            : [insertRow];
+
+        const res = await supabaseClient
+          .from('posts')
+          .insert(rowsToInsert, { defaultToNull: false });
         if (res.error) return { error: res.error.message };
+        writeCmsLiveMarker();
         await hydrateFromSupabase();
         return { error: null };
       }
@@ -839,16 +905,38 @@ export function ContentProvider({ children }: { children: ReactNode }) {
   const deletePost = useCallback(
     async (id: string): Promise<CrudResult> => {
       if (!isAdmin) return { error: 'Недостаточно прав' };
-      if (useLiveSupabase && supabaseClient && isUuid(id)) {
-        const { error } = await supabaseClient.from('posts').delete().eq('id', id);
-        if (error) return { error: error.message };
+      if (useLiveSupabase && supabaseClient) {
+        if (isUuid(id)) {
+          const { data, error } = await supabaseClient
+            .from('posts')
+            .delete()
+            .eq('id', id)
+            .select('id');
+          if (error) return { error: error.message };
+          if (!data || data.length === 0) {
+            return { error: 'Пост не найден в базе или удаление отклонено политикой RLS.' };
+          }
+          writeCmsLiveMarker();
+          await hydrateFromSupabase();
+          return { error: null };
+        }
+
+        // Deleting a local seed post while connected to live Supabase: persist remaining posts & activate live mode
+        writeCmsLiveMarker();
+        const remaining = allPosts.filter((p) => p.id !== id);
+        if (!dbSourceStatus.posts && remaining.length > 0) {
+          const { error } = await supabaseClient
+            .from('posts')
+            .insert(remaining.map(seedPostToRow), { defaultToNull: false });
+          if (error) return { error: error.message };
+        }
         await hydrateFromSupabase();
         return { error: null };
       }
       setAllPosts((prev) => prev.filter((p) => p.id !== id));
       return { error: null };
     },
-    [isAdmin, useLiveSupabase, hydrateFromSupabase],
+    [isAdmin, useLiveSupabase, dbSourceStatus.posts, allPosts, hydrateFromSupabase],
   );
 
   const saveEnergyDrink = useCallback(
@@ -872,16 +960,29 @@ export function ContentProvider({ children }: { children: ReactNode }) {
           );
           const res = await supabaseClient
             .from('energy_drinks')
-            .insert([...otherSeeds, rowPayload]);
+            .insert([...otherSeeds, rowPayload], { defaultToNull: false });
           if (res.error) return { error: res.error.message };
+          writeCmsLiveMarker();
           await hydrateFromSupabase();
           return { error: null };
         }
-        const res =
-          existingId && isUuid(existingId)
-            ? await supabaseClient.from('energy_drinks').update(rowPayload).eq('id', existingId)
-            : await supabaseClient.from('energy_drinks').insert(rowPayload);
-        if (res.error) return { error: res.error.message };
+        if (existingId && isUuid(existingId)) {
+          const res = await supabaseClient
+            .from('energy_drinks')
+            .update(rowPayload)
+            .eq('id', existingId)
+            .select('id');
+          if (res.error) return { error: res.error.message };
+          if (!res.data || res.data.length === 0) {
+            return { error: 'Не удалось обновить напиток в Supabase (проверьте права RLS).' };
+          }
+        } else {
+          const res = await supabaseClient
+            .from('energy_drinks')
+            .insert(rowPayload, { defaultToNull: false });
+          if (res.error) return { error: res.error.message };
+        }
+        writeCmsLiveMarker();
         await hydrateFromSupabase();
         return { error: null };
       }
@@ -906,16 +1007,36 @@ export function ContentProvider({ children }: { children: ReactNode }) {
   const deleteEnergyDrink = useCallback(
     async (id: string): Promise<CrudResult> => {
       if (!isAdmin) return { error: 'Недостаточно прав' };
-      if (useLiveSupabase && supabaseClient && isUuid(id)) {
-        const { error } = await supabaseClient.from('energy_drinks').delete().eq('id', id);
-        if (error) return { error: error.message };
+      if (useLiveSupabase && supabaseClient) {
+        if (isUuid(id)) {
+          const { data, error } = await supabaseClient
+            .from('energy_drinks')
+            .delete()
+            .eq('id', id)
+            .select('id');
+          if (error) return { error: error.message };
+          if (!data || data.length === 0) {
+            return { error: 'Напиток не найден или удаление отклонено политикой RLS.' };
+          }
+          writeCmsLiveMarker();
+          await hydrateFromSupabase();
+          return { error: null };
+        }
+        writeCmsLiveMarker();
+        const remaining = energyDrinks.filter((d) => d.id !== id);
+        if (!dbSourceStatus.energyDrinks && remaining.length > 0) {
+          const { error } = await supabaseClient
+            .from('energy_drinks')
+            .insert(remaining.map(seedEnergyToRow), { defaultToNull: false });
+          if (error) return { error: error.message };
+        }
         await hydrateFromSupabase();
         return { error: null };
       }
       setEnergyDrinks((prev) => prev.filter((d) => d.id !== id));
       return { error: null };
     },
-    [isAdmin, useLiveSupabase, hydrateFromSupabase],
+    [isAdmin, useLiveSupabase, dbSourceStatus.energyDrinks, energyDrinks, hydrateFromSupabase],
   );
 
   const saveUsefulLink = useCallback(
@@ -935,16 +1056,31 @@ export function ContentProvider({ children }: { children: ReactNode }) {
         };
         if (!dbSourceStatus.usefulLinks) {
           const otherSeeds = SEED_LINKS.filter((l) => l.id !== existingId).map(seedLinkToRow);
-          const res = await supabaseClient.from('useful_links').insert([...otherSeeds, rowPayload]);
+          const res = await supabaseClient
+            .from('useful_links')
+            .insert([...otherSeeds, rowPayload], { defaultToNull: false });
           if (res.error) return { error: res.error.message };
+          writeCmsLiveMarker();
           await hydrateFromSupabase();
           return { error: null };
         }
-        const res =
-          existingId && isUuid(existingId)
-            ? await supabaseClient.from('useful_links').update(rowPayload).eq('id', existingId)
-            : await supabaseClient.from('useful_links').insert(rowPayload);
-        if (res.error) return { error: res.error.message };
+        if (existingId && isUuid(existingId)) {
+          const res = await supabaseClient
+            .from('useful_links')
+            .update(rowPayload)
+            .eq('id', existingId)
+            .select('id');
+          if (res.error) return { error: res.error.message };
+          if (!res.data || res.data.length === 0) {
+            return { error: 'Не удалось обновить ссылку в Supabase (проверьте права RLS).' };
+          }
+        } else {
+          const res = await supabaseClient
+            .from('useful_links')
+            .insert(rowPayload, { defaultToNull: false });
+          if (res.error) return { error: res.error.message };
+        }
+        writeCmsLiveMarker();
         await hydrateFromSupabase();
         return { error: null };
       }
@@ -968,16 +1104,36 @@ export function ContentProvider({ children }: { children: ReactNode }) {
   const deleteUsefulLink = useCallback(
     async (id: string): Promise<CrudResult> => {
       if (!isAdmin) return { error: 'Недостаточно прав' };
-      if (useLiveSupabase && supabaseClient && isUuid(id)) {
-        const { error } = await supabaseClient.from('useful_links').delete().eq('id', id);
-        if (error) return { error: error.message };
+      if (useLiveSupabase && supabaseClient) {
+        if (isUuid(id)) {
+          const { data, error } = await supabaseClient
+            .from('useful_links')
+            .delete()
+            .eq('id', id)
+            .select('id');
+          if (error) return { error: error.message };
+          if (!data || data.length === 0) {
+            return { error: 'Ссылка не найдена или удаление отклонено политикой RLS.' };
+          }
+          writeCmsLiveMarker();
+          await hydrateFromSupabase();
+          return { error: null };
+        }
+        writeCmsLiveMarker();
+        const remaining = usefulLinks.filter((l) => l.id !== id);
+        if (!dbSourceStatus.usefulLinks && remaining.length > 0) {
+          const { error } = await supabaseClient
+            .from('useful_links')
+            .insert(remaining.map(seedLinkToRow), { defaultToNull: false });
+          if (error) return { error: error.message };
+        }
         await hydrateFromSupabase();
         return { error: null };
       }
       setUsefulLinks((prev) => prev.filter((l) => l.id !== id));
       return { error: null };
     },
-    [isAdmin, useLiveSupabase, hydrateFromSupabase],
+    [isAdmin, useLiveSupabase, dbSourceStatus.usefulLinks, usefulLinks, hydrateFromSupabase],
   );
 
   const saveSiteBlock = useCallback(
@@ -1021,17 +1177,32 @@ export function ContentProvider({ children }: { children: ReactNode }) {
                 : SEED_CREATIVE.filter((c) => c.id !== existingId).map((c, idx) =>
                     seedCreativeToBlock(c, idx),
                   );
-        const res = await supabaseClient.from('site_blocks').insert([...seedRows, rowPayload]);
+        const res = await supabaseClient
+          .from('site_blocks')
+          .insert([...seedRows, rowPayload], { defaultToNull: false });
         if (res.error) return { error: res.error.message };
+        writeCmsLiveMarker();
         await hydrateFromSupabase();
         return { error: null };
       }
 
-      const res =
-        existingId && isUuid(existingId)
-          ? await supabaseClient.from('site_blocks').update(rowPayload).eq('id', existingId)
-          : await supabaseClient.from('site_blocks').insert(rowPayload);
-      if (res.error) return { error: res.error.message };
+      if (existingId && isUuid(existingId)) {
+        const res = await supabaseClient
+          .from('site_blocks')
+          .update(rowPayload)
+          .eq('id', existingId)
+          .select('id');
+        if (res.error) return { error: res.error.message };
+        if (!res.data || res.data.length === 0) {
+          return { error: 'Не удалось обновить блок в Supabase (проверьте права RLS).' };
+        }
+      } else {
+        const res = await supabaseClient
+          .from('site_blocks')
+          .insert(rowPayload, { defaultToNull: false });
+        if (res.error) return { error: res.error.message };
+      }
+      writeCmsLiveMarker();
       await hydrateFromSupabase();
       return { error: null };
     },
@@ -1047,8 +1218,16 @@ export function ContentProvider({ children }: { children: ReactNode }) {
   const deleteSiteBlock = useCallback(
     async (id: string): Promise<CrudResult> => {
       if (!supabaseClient || !isUuid(id)) return { error: null };
-      const { error } = await supabaseClient.from('site_blocks').delete().eq('id', id);
+      const { data, error } = await supabaseClient
+        .from('site_blocks')
+        .delete()
+        .eq('id', id)
+        .select('id');
       if (error) return { error: error.message };
+      if (!data || data.length === 0) {
+        return { error: 'Запись не найдена или удаление отклонено политикой RLS.' };
+      }
+      writeCmsLiveMarker();
       await hydrateFromSupabase();
       return { error: null };
     },
@@ -1245,8 +1424,11 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     if (useLiveSupabase && supabaseClient) {
       const baseOrder = dbSourceStatus.creative ? creative.length : 0;
       const rows = missing.map((item, idx) => seedCreativeToBlock(item, baseOrder + idx));
-      const { error } = await supabaseClient.from('site_blocks').insert(rows);
+      const { error } = await supabaseClient
+        .from('site_blocks')
+        .insert(rows, { defaultToNull: false });
       if (error) return { inserted: 0, error: error.message };
+      writeCmsLiveMarker();
       await hydrateFromSupabase();
       return { inserted: rows.length, error: null };
     }
@@ -1264,36 +1446,28 @@ export function ContentProvider({ children }: { children: ReactNode }) {
     let inserted = 0;
     const sb = supabaseClient;
 
-    const existingPostTitles = dbSourceStatus.posts
-      ? new Set(allPosts.map((p) => normKey(p.title)))
-      : new Set<string>();
-    const missingPosts = SEED_POSTS.filter((p) => !existingPostTitles.has(normKey(p.title)));
-    if (missingPosts.length > 0) {
-      const { error } = await sb.from('posts').insert(missingPosts.map(seedPostToRow));
+    if (!dbSourceStatus.posts || allPosts.length === 0) {
+      const { error } = await sb
+        .from('posts')
+        .insert(SEED_POSTS.map(seedPostToRow), { defaultToNull: false });
       if (error) return { inserted, error: `posts: ${error.message}` };
-      inserted += missingPosts.length;
+      inserted += SEED_POSTS.length;
     }
 
-    const existingEnergyKeys = dbSourceStatus.energyDrinks
-      ? new Set(energyDrinks.map((d) => normKey(`${d.brand}::${d.name}`)))
-      : new Set<string>();
-    const missingDrinks = SEED_ENERGY_DRINKS.filter(
-      (d) => !existingEnergyKeys.has(normKey(`${d.brand}::${d.name}`)),
-    );
-    if (missingDrinks.length > 0) {
-      const { error } = await sb.from('energy_drinks').insert(missingDrinks.map(seedEnergyToRow));
+    if (!dbSourceStatus.energyDrinks || energyDrinks.length === 0) {
+      const { error } = await sb
+        .from('energy_drinks')
+        .insert(SEED_ENERGY_DRINKS.map(seedEnergyToRow), { defaultToNull: false });
       if (error) return { inserted, error: `energy_drinks: ${error.message}` };
-      inserted += missingDrinks.length;
+      inserted += SEED_ENERGY_DRINKS.length;
     }
 
-    const existingLinkUrls = dbSourceStatus.usefulLinks
-      ? new Set(usefulLinks.map((l) => normKey(l.url)))
-      : new Set<string>();
-    const missingLinks = SEED_LINKS.filter((l) => !existingLinkUrls.has(normKey(l.url)));
-    if (missingLinks.length > 0) {
-      const { error } = await sb.from('useful_links').insert(missingLinks.map(seedLinkToRow));
+    if (!dbSourceStatus.usefulLinks || usefulLinks.length === 0) {
+      const { error } = await sb
+        .from('useful_links')
+        .insert(SEED_LINKS.map(seedLinkToRow), { defaultToNull: false });
       if (error) return { inserted, error: `useful_links: ${error.message}` };
-      inserted += missingLinks.length;
+      inserted += SEED_LINKS.length;
     }
 
     const blockRows: Array<{
@@ -1303,54 +1477,28 @@ export function ContentProvider({ children }: { children: ReactNode }) {
       sort_order: number;
     }> = [];
 
-    const existingProjectTitles = dbSourceStatus.projects
-      ? new Set(projects.map((p) => normKey(p.title)))
-      : new Set<string>();
-    SEED_PROJECTS.forEach((p, idx) => {
-      if (!existingProjectTitles.has(normKey(p.title))) {
-        blockRows.push(seedProjectToBlock(p, idx));
-      }
-    });
-
-    const existingPlatformUrls = dbSourceStatus.platforms
-      ? new Set(platforms.map((p) => normKey(p.url)))
-      : new Set<string>();
-    SEED_PLATFORMS.forEach((p, idx) => {
-      if (!existingPlatformUrls.has(normKey(p.url))) {
-        blockRows.push(seedPlatformToBlock(p, idx));
-      }
-    });
-
-    const existingSetupCategories = dbSourceStatus.setupGroups
-      ? new Set(setupGroups.map((g) => normKey(g.category)))
-      : new Set<string>();
-    SEED_SETUP.forEach((g, idx) => {
-      if (!existingSetupCategories.has(normKey(g.category))) {
-        blockRows.push(seedSetupToBlock(g, idx));
-      }
-    });
-
-    const existingCreativeTitles = dbSourceStatus.creative
-      ? new Set(creative.map((c) => normKey(c.title)))
-      : new Set<string>();
-    const existingCreativeUrls = dbSourceStatus.creative
-      ? new Set(creative.map((c) => normKey(c.url)))
-      : new Set<string>();
-    SEED_CREATIVE.forEach((c, idx) => {
-      if (
-        !existingCreativeTitles.has(normKey(c.title)) &&
-        !existingCreativeUrls.has(normKey(c.url))
-      ) {
-        blockRows.push(seedCreativeToBlock(c, idx));
-      }
-    });
+    if (!dbSourceStatus.projects || projects.length === 0) {
+      SEED_PROJECTS.forEach((p, idx) => blockRows.push(seedProjectToBlock(p, idx)));
+    }
+    if (!dbSourceStatus.platforms || platforms.length === 0) {
+      SEED_PLATFORMS.forEach((p, idx) => blockRows.push(seedPlatformToBlock(p, idx)));
+    }
+    if (!dbSourceStatus.setupGroups || setupGroups.length === 0) {
+      SEED_SETUP.forEach((g, idx) => blockRows.push(seedSetupToBlock(g, idx)));
+    }
+    if (!dbSourceStatus.creative || creative.length === 0) {
+      SEED_CREATIVE.forEach((c, idx) => blockRows.push(seedCreativeToBlock(c, idx)));
+    }
 
     if (blockRows.length > 0) {
-      const { error } = await sb.from('site_blocks').insert(blockRows);
+      const { error } = await sb
+        .from('site_blocks')
+        .insert(blockRows, { defaultToNull: false });
       if (error) return { inserted, error: `site_blocks: ${error.message}` };
       inserted += blockRows.length;
     }
 
+    writeCmsLiveMarker();
     await hydrateFromSupabase();
     return { inserted, error: null };
   }, [

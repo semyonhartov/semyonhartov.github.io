@@ -2,7 +2,11 @@ import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link } from 'react-router-dom';
 import { useContent } from '../shared/content/ContentProvider';
-import { formatRuDate, POST_REACTION_OPTIONS } from '../shared/content/seedData';
+import {
+  formatRuDate,
+  POST_REACTION_OPTIONS,
+  selectPinnedProjects,
+} from '../shared/content/seedData';
 import type { NewsPost } from '../shared/content/types';
 import { SITE } from '../shared/data/site';
 import { M3_SPRING_SPATIAL } from '../shared/theme/motion';
@@ -18,7 +22,7 @@ export function HomePage() {
   const { posts, projects, getReactions, toggleReaction } = useContent();
   const [activePost, setActivePost] = useState<NewsPost | null>(null);
 
-  const pinnedProjects = projects.filter((p) => p.pinned).slice(0, 3);
+  const pinnedProjects = selectPinnedProjects(projects);
   const recentPosts = posts.slice(0, 3);
 
   return (
@@ -88,52 +92,71 @@ export function HomePage() {
           </div>
 
           <div className="flex flex-col gap-2.5">
-            {pinnedProjects.map((project) => {
-              const cardContent = (
-                <>
-                  <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-m3-md bg-primary-container text-on-primary-container">
-                    <Icon name={project.icon} size={20} />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-display text-sm font-semibold text-on-surface">
-                      {project.title}
+            {pinnedProjects.length === 0 ? (
+              <div className="rounded-m3-md bg-surface-container p-4 text-xs leading-relaxed text-on-surface-variant">
+                Закреплённых проектов пока нет — откройте полный каталог проектов.
+              </div>
+            ) : (
+              pinnedProjects.map((project) => {
+                const externalUrl = project.demoUrl || project.repoUrl;
+                const cardContent = (
+                  <>
+                    <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-m3-md bg-primary-container text-on-primary-container">
+                      <Icon name={project.icon} size={20} />
                     </span>
-                    <span className="mt-0.5 line-clamp-2 block text-xs text-on-surface-variant">
-                      {project.summary}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-display text-sm font-semibold text-on-surface">
+                        {project.title}
+                      </span>
+                      <span className="mt-0.5 line-clamp-2 block text-xs text-on-surface-variant">
+                        {project.summary}
+                      </span>
                     </span>
-                  </span>
-                  <Icon
-                    name={project.internalPath ? 'chevron_right' : 'open_in_new'}
-                    size={18}
-                    className="shrink-0 text-on-surface-variant"
-                  />
-                </>
-              );
+                    <Icon
+                      name={project.internalPath || !externalUrl ? 'chevron_right' : 'open_in_new'}
+                      size={18}
+                      className="shrink-0 text-on-surface-variant"
+                    />
+                  </>
+                );
 
-              if (project.internalPath) {
+                if (project.internalPath) {
+                  return (
+                    <Link
+                      key={project.id}
+                      to={project.internalPath}
+                      className="flex min-h-[64px] items-center gap-3 rounded-m3-md bg-surface-container p-3 transition-[background-color,border-radius] duration-150 hover:bg-surface-container-high active:rounded-m3-sm"
+                    >
+                      {cardContent}
+                    </Link>
+                  );
+                }
+
+                if (externalUrl) {
+                  return (
+                    <a
+                      key={project.id}
+                      href={externalUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex min-h-[64px] items-center gap-3 rounded-m3-md bg-surface-container p-3 transition-[background-color,border-radius] duration-150 hover:bg-surface-container-high active:rounded-m3-sm"
+                    >
+                      {cardContent}
+                    </a>
+                  );
+                }
+
                 return (
                   <Link
                     key={project.id}
-                    to={project.internalPath}
+                    to="/projects"
                     className="flex min-h-[64px] items-center gap-3 rounded-m3-md bg-surface-container p-3 transition-[background-color,border-radius] duration-150 hover:bg-surface-container-high active:rounded-m3-sm"
                   >
                     {cardContent}
                   </Link>
                 );
-              }
-
-              return (
-                <a
-                  key={project.id}
-                  href={project.repoUrl ?? '#'}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex min-h-[64px] items-center gap-3 rounded-m3-md bg-surface-container p-3 transition-[background-color,border-radius] duration-150 hover:bg-surface-container-high active:rounded-m3-sm"
-                >
-                  {cardContent}
-                </a>
-              );
-            })}
+              })
+            )}
           </div>
         </section>
 
@@ -153,60 +176,66 @@ export function HomePage() {
           </div>
 
           <div className="flex flex-col gap-2.5">
-            {recentPosts.map((post) => (
-              <motion.article
-                key={post.id}
-                layoutId={`home-post-${post.id}`}
-                transition={M3_SPRING_SPATIAL}
-                onClick={() => setActivePost(post)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    setActivePost(post);
-                  }
-                }}
-                className="flex cursor-pointer flex-col gap-2.5 rounded-m3-md border border-outline-subtle bg-surface-container p-4 transition-[background-color,border-radius] duration-150 hover:bg-surface-container-high active:rounded-m3-sm"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {post.tags.map((tag) => (
-                      <span
-                        key={tag}
-                        className="rounded-m3-xs bg-secondary-container px-2 py-0.5 text-[11px] font-medium text-on-secondary-container"
-                      >
-                        {tag}
-                      </span>
-                    ))}
-                    {post.pollOptions && (
-                      <span className="inline-flex items-center gap-1 rounded-m3-xs bg-tertiary-container px-2 py-0.5 text-[11px] font-medium text-on-tertiary-container">
-                        <Icon name="poll" size={13} />
-                        <span>Опрос</span>
-                      </span>
-                    )}
+            {recentPosts.length === 0 ? (
+              <div className="rounded-m3-md bg-surface-container p-5 text-sm leading-relaxed text-on-surface-variant">
+                Публикаций пока нет — новые записи появятся здесь сразу после публикации.
+              </div>
+            ) : (
+              recentPosts.map((post) => (
+                <motion.article
+                  key={post.id}
+                  layoutId={`home-post-${post.id}`}
+                  transition={M3_SPRING_SPATIAL}
+                  onClick={() => setActivePost(post)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      setActivePost(post);
+                    }
+                  }}
+                  className="flex cursor-pointer flex-col gap-2.5 rounded-m3-md border border-outline-subtle bg-surface-container p-4 transition-[background-color,border-radius] duration-150 hover:bg-surface-container-high active:rounded-m3-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {post.tags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="rounded-m3-xs bg-secondary-container px-2 py-0.5 text-[11px] font-medium text-on-secondary-container"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                      {post.pollOptions && (
+                        <span className="inline-flex items-center gap-1 rounded-m3-xs bg-tertiary-container px-2 py-0.5 text-[11px] font-medium text-on-tertiary-container">
+                          <Icon name="poll" size={13} />
+                          <span>Опрос</span>
+                        </span>
+                      )}
+                    </div>
+                    <time className="text-xs text-on-surface-variant" dateTime={post.createdAt}>
+                      {formatRuDate(post.createdAt)}
+                    </time>
                   </div>
-                  <time className="text-xs text-on-surface-variant" dateTime={post.createdAt}>
-                    {formatRuDate(post.createdAt)}
-                  </time>
-                </div>
 
-                <h3 className="m-0 font-display text-sm font-semibold text-on-surface sm:text-base">
-                  {post.title}
-                </h3>
-                <p className="m-0 line-clamp-2 text-xs leading-relaxed text-on-surface-variant sm:text-sm">
-                  {post.summary}
-                </p>
+                  <h3 className="m-0 font-display text-sm font-semibold text-on-surface sm:text-base">
+                    {post.title}
+                  </h3>
+                  <p className="m-0 line-clamp-2 text-xs leading-relaxed text-on-surface-variant sm:text-sm">
+                    {post.summary}
+                  </p>
 
-                <div className="pt-1">
-                  <ReactionBar
-                    compact
-                    reactions={getReactions('post', post.id, POST_REACTION_OPTIONS)}
-                    onToggle={(emoji) => toggleReaction('post', post.id, emoji)}
-                  />
-                </div>
-              </motion.article>
-            ))}
+                  <div className="pt-1">
+                    <ReactionBar
+                      compact
+                      reactions={getReactions('post', post.id, POST_REACTION_OPTIONS)}
+                      onToggle={(emoji) => toggleReaction('post', post.id, emoji)}
+                    />
+                  </div>
+                </motion.article>
+              ))
+            )}
           </div>
         </section>
       </div>

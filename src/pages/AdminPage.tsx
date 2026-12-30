@@ -290,6 +290,35 @@ export default function AdminPage() {
     });
   }
 
+  async function toggleProjectPinned(project: ProjectItem, index: number) {
+    const nextPinned = !project.pinned;
+    const res = await content.saveProject(
+      {
+        title: project.title,
+        summary: project.summary,
+        details: project.details,
+        tags: project.tags,
+        status: project.status,
+        year: project.year,
+        icon: project.icon,
+        internalPath: project.internalPath ?? '',
+        demoUrl: project.demoUrl ?? '',
+        repoUrl: project.repoUrl ?? '',
+        pinned: nextPinned,
+        sortOrder: index,
+      },
+      project.id,
+    );
+    if (res.error) {
+      showStatus('error', res.error);
+    } else {
+      showStatus(
+        'success',
+        nextPinned ? 'Проект закреплён на главной странице' : 'Проект убран с главной страницы',
+      );
+    }
+  }
+
   function openNewPlatform() {
     setEditor({
       kind: 'platform',
@@ -808,6 +837,24 @@ export default function AdminPage() {
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"
+                    onClick={() => void toggleProjectPinned(project, index)}
+                    aria-pressed={Boolean(project.pinned)}
+                    aria-label={
+                      project.pinned
+                        ? `Убрать ${project.title} с главной`
+                        : `Закрепить ${project.title} на главной`
+                    }
+                    title={project.pinned ? 'Убрать с главной' : 'Закрепить на главной'}
+                    className={`inline-flex h-10 w-10 items-center justify-center rounded-m3-full transition-[background-color,color] duration-150 ${
+                      project.pinned
+                        ? 'bg-secondary-container text-on-secondary-container hover:bg-primary-container hover:text-on-primary-container'
+                        : 'text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface'
+                    }`}
+                  >
+                    <Icon name="keep" filled={Boolean(project.pinned)} size={19} />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => openEditProject(project, index)}
                     aria-label={`Редактировать ${project.title}`}
                     className="inline-flex h-10 w-10 items-center justify-center rounded-m3-full text-on-surface-variant hover:bg-surface-container-high hover:text-on-surface"
@@ -1132,6 +1179,7 @@ export default function AdminPage() {
       >
         {editor?.kind === 'post' && (
           <PostEditorForm
+            key={editor.existingId ?? 'new-post'}
             initial={editor.initial}
             onCancel={() => setEditor(null)}
             onSubmit={(draft) =>
@@ -1144,6 +1192,7 @@ export default function AdminPage() {
         )}
         {editor?.kind === 'energy' && (
           <EnergyEditorForm
+            key={editor.existingId ?? 'new-energy'}
             initial={editor.initial}
             onCancel={() => setEditor(null)}
             onSubmit={(draft) =>
@@ -1156,6 +1205,7 @@ export default function AdminPage() {
         )}
         {editor?.kind === 'link' && (
           <LinkEditorForm
+            key={editor.existingId ?? 'new-link'}
             initial={editor.initial}
             onCancel={() => setEditor(null)}
             onSubmit={(draft) =>
@@ -1168,6 +1218,7 @@ export default function AdminPage() {
         )}
         {editor?.kind === 'project' && (
           <ProjectEditorForm
+            key={editor.existingId ?? 'new-project'}
             initial={editor.initial}
             onCancel={() => setEditor(null)}
             onSubmit={(draft) =>
@@ -1180,6 +1231,7 @@ export default function AdminPage() {
         )}
         {editor?.kind === 'platform' && (
           <PlatformEditorForm
+            key={editor.existingId ?? 'new-platform'}
             initial={editor.initial}
             onCancel={() => setEditor(null)}
             onSubmit={(draft) =>
@@ -1192,6 +1244,7 @@ export default function AdminPage() {
         )}
         {editor?.kind === 'setup' && (
           <SetupEditorForm
+            key={editor.existingId ?? 'new-setup'}
             initial={editor.initial}
             onCancel={() => setEditor(null)}
             onSubmit={(draft) =>
@@ -1204,6 +1257,7 @@ export default function AdminPage() {
         )}
         {editor?.kind === 'creative' && (
           <CreativeEditorForm
+            key={editor.existingId ?? 'new-creative'}
             initial={editor.initial}
             onCancel={() => setEditor(null)}
             onSubmit={(draft) =>

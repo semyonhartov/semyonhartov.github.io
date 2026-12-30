@@ -328,6 +328,28 @@ export function filterActiveReactions(
   return reactions.filter((item) => item.count > 0);
 }
 
+export function buildPostInsertRow(input: {
+  title: string;
+  content: string;
+  tags: string[];
+  pollOptions: string[] | null;
+  isPublished: boolean;
+  createdAt?: string;
+}) {
+  return {
+    title: input.title,
+    content: input.content,
+    tags: input.tags,
+    poll_options: input.pollOptions,
+    created_at: input.createdAt ?? new Date().toISOString(),
+    is_published: input.isPublished,
+  };
+}
+
+export function selectPinnedProjects(projects: readonly ProjectItem[]): ProjectItem[] {
+  return projects.filter((p) => Boolean(p.pinned));
+}
+
 export function formatRuDate(iso: string): string {
   try {
     return new Intl.DateTimeFormat('ru-RU', {
