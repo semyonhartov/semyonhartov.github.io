@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Navigate } from 'react-router-dom';
 import migrationSql from '../../sql/202612300001_main_site_cms.sql?raw';
+import authSql from '../../sql/202612300002_auth_nickname_and_otp.sql?raw';
 import restoreCreativeSql from '../../sql/restore_creative.sql?raw';
 import { resolveAdminRouteAccess } from '../shared/auth/authHelpers';
 import { useAuth } from '../shared/auth/AuthProvider';
@@ -126,6 +127,7 @@ export default function AdminPage() {
   const [seedBusy, setSeedBusy] = useState(false);
   const [restoreCreativeBusy, setRestoreCreativeBusy] = useState(false);
   const [sqlCopied, setSqlCopied] = useState(false);
+  const [authSqlCopied, setAuthSqlCopied] = useState(false);
   const [creativeSqlCopied, setCreativeSqlCopied] = useState(false);
 
   const access = resolveAdminRouteAccess({
@@ -445,6 +447,15 @@ export default function AdminPage() {
       void navigator.clipboard.writeText(migrationSql).then(() => {
         setSqlCopied(true);
         window.setTimeout(() => setSqlCopied(false), 2000);
+      });
+    }
+  }
+
+  function copyAuthSql() {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      void navigator.clipboard.writeText(authSql).then(() => {
+        setAuthSqlCopied(true);
+        window.setTimeout(() => setAuthSqlCopied(false), 2000);
       });
     }
   }
@@ -1023,6 +1034,17 @@ export default function AdminPage() {
               </button>
               <button
                 type="button"
+                onClick={copyAuthSql}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-m3-full border border-outline-variant bg-surface-container px-4 text-sm font-medium text-on-surface hover:bg-surface-container-high"
+              >
+                <Icon name={authSqlCopied ? 'check' : 'content_copy'} size={18} />
+                <span>
+                  {authSqlCopied ? 'SQL скопирован' : 'Скопировать SQL для Auth (никнеймы)'}
+                </span>
+              </button>
+
+              <button
+                type="button"
                 onClick={copyRestoreCreativeSql}
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-m3-full border border-outline-variant bg-surface-container-low px-4 text-xs font-medium text-on-surface transition-[background-color,border-radius] duration-150 hover:bg-surface-container-high active:rounded-m3-md sm:text-sm"
               >
@@ -1149,6 +1171,17 @@ export default function AdminPage() {
               >
                 <Icon name={sqlCopied ? 'check' : 'content_copy'} size={18} />
                 <span>{sqlCopied ? 'SQL скопирован' : 'Скопировать SQL-миграцию'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={copyAuthSql}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-m3-full border border-outline-variant bg-surface-container px-4 text-sm font-medium text-on-surface hover:bg-surface-container-high"
+              >
+                <Icon name={authSqlCopied ? 'check' : 'content_copy'} size={18} />
+                <span>
+                  {authSqlCopied ? 'SQL скопирован' : 'Скопировать SQL для Auth (никнеймы)'}
+                </span>
               </button>
 
               <button

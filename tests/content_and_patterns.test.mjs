@@ -40,6 +40,12 @@ test('seed data preserves real drinks, platforms, setup, creative items, and sub
   const cmsSqlPath = path.join(ROOT, 'sql/202612300001_main_site_cms.sql');
   assert.equal(fs.existsSync(cmsSqlPath), true);
   assert.match(fs.readFileSync(cmsSqlPath, 'utf8'), /create table if not exists public\.posts/i);
+  const authSqlPath = path.join(ROOT, 'sql/202612300002_auth_nickname_and_otp.sql');
+  assert.equal(fs.existsSync(authSqlPath), true);
+  const authSql = fs.readFileSync(authSqlPath, 'utf8');
+  assert.match(authSql, /resolve_email_by_nickname/i);
+  assert.match(authSql, /check_nickname_available/i);
+  assert.match(authSql, /handle_new_user/i);
   assert.equal(
     fs.existsSync(path.join(ROOT, 'supabase')),
     false,
