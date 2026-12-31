@@ -215,14 +215,12 @@ body::-webkit-scrollbar {
   font-weight: inherit;
 }
 .app.is-shell-integrated .eyebrow,
-.app.is-shell-integrated .intro-side,
 .app.is-shell-integrated .modal-topbar-label,
 .app.is-shell-integrated .calendar-foot {
   text-transform: none;
   letter-spacing: 0;
 }
-.app.is-shell-integrated .eyebrow,
-.app.is-shell-integrated .intro-side {
+.app.is-shell-integrated .eyebrow {
   font-size: 13px;
   font-weight: 500;
 }
@@ -266,9 +264,13 @@ body::-webkit-scrollbar {
   transform: none;
 }
 .app.is-shell-integrated .day.is-today {
+  --today-contour: var(--md-sys-color-primary);
   background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container);
-  border-color: var(--md-sys-color-primary);
+  border-color: var(--today-contour);
+}
+.app.is-shell-integrated .day.has-cover.is-today {
+  color: #ffffff;
 }
 .app.is-shell-integrated .toast {
   z-index: 90;
@@ -760,29 +762,6 @@ body::-webkit-scrollbar {
   text-wrap: balance;
 }
 .app h1 em { color: var(--accent-deep); font-style: normal; font-weight: 500; }
-.intro-side {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--muted);
-  font: 700 var(--t-xs)/1.25 var(--font-body);
-  letter-spacing: .07em;
-  text-transform: uppercase;
-  padding: 6px 12px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
-  background: var(--md-surface-container-low);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-.today-dot {
-  width: 7px;
-  height: 7px;
-  background: var(--ok);
-  border-radius: 50%;
-  flex: none;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 20%, transparent);
-}
 
 .notice-banner {
   width: 100%;
@@ -814,11 +793,13 @@ body::-webkit-scrollbar {
   max-width: var(--calendar-max);
   margin: 0 auto;
   padding: clamp(14px, 2.6vw, 24px);
+  border-width: 2px;
+  border-color: color-mix(in srgb, var(--md-outline) 58%, var(--md-outline-variant));
 }
 .calendar-head {
   display: flex;
   justify-content: space-between;
-  align-items: flex-end;
+  align-items: center;
   margin-bottom: var(--s3);
   gap: var(--s2);
 }
@@ -863,6 +844,7 @@ body::-webkit-scrollbar {
   letter-spacing: .06em;
 }
 .day {
+  --day-radius: var(--r-lg);
   position: relative;
   overflow: hidden;
   isolation: isolate;
@@ -873,7 +855,7 @@ body::-webkit-scrollbar {
   align-items: flex-start;
   justify-content: flex-start;
   border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  border-radius: var(--day-radius);
   background: var(--surface);
   color: var(--ink);
   text-align: left;
@@ -929,9 +911,6 @@ body::-webkit-scrollbar {
 .day.has-cover.has-accent {
   border-color: var(--cell-accent);
 }
-.day.has-cover.is-today {
-  border-color: var(--accent);
-}
 .day.has-cover.is-selected::after {
   background: #ffffff;
   box-shadow: 0 0 0 2px rgba(0, 0, 0, .35);
@@ -962,29 +941,51 @@ body::-webkit-scrollbar {
 }
 .day.has-icon .day-mark { font-size: clamp(22px, 2.8vw, 30px); line-height: 1; }
 .day.is-today {
-  border: 2px solid var(--accent);
-  padding: 9px 10px;
+  --today-contour: var(--accent);
+  border-color: var(--today-contour);
   background: var(--accent-soft);
   color: var(--accent-deep);
 }
-.day.is-selected {
-  box-shadow: inset 0 0 0 2px var(--accent), var(--shadow-sm);
+.day.is-today::before {
+  content: '';
+  position: absolute;
+  inset: -0.5px;
+  z-index: 2;
+  border-radius: calc(var(--day-radius) - 0.5px);
+  pointer-events: none;
+  box-shadow: inset 0 0 0 3px var(--today-contour);
+}
+.day.has-cover.is-today {
+  color: #ffffff;
+  border-color: var(--today-contour);
+}
+.day.has-cover.is-today::before {
+  box-shadow:
+    inset 0 0 0 3px var(--today-contour),
+    inset 0 0 0 4px rgba(255, 255, 255, 0.38);
+}
+.day.is-selected:not(.is-today) {
+  box-shadow: inset 0 0 0 1.5px var(--accent), var(--shadow-sm);
   border-color: var(--accent);
 }
-.day.is-selected.has-accent {
-  box-shadow: inset 0 0 0 2px var(--cell-accent), var(--shadow-sm);
+.day.is-selected.has-accent:not(.is-today) {
+  box-shadow: inset 0 0 0 1.5px var(--cell-accent), var(--shadow-sm);
   border-color: var(--cell-accent);
 }
 .day.is-selected::after {
   content: '';
   position: absolute;
-  z-index: 1;
+  z-index: 3;
   top: 9px;
   right: 9px;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: var(--accent);
+}
+.day.is-today.is-selected::after {
+  top: 10px;
+  right: 10px;
 }
 .day.is-selected.has-accent::after {
   background: var(--cell-accent);
@@ -1027,7 +1028,7 @@ body::-webkit-scrollbar {
 }
 .calendar-foot > span { display: inline-flex; align-items: center; gap: 6px; }
 .calendar-foot i { font-style: normal; }
-.legend-today { width: 10px; height: 10px; border: 2px solid var(--md-primary); border-radius: 3px; }
+.legend-today { width: 12px; height: 12px; border: 2.5px solid var(--md-primary); border-radius: 4px; }
 .timezone { margin-left: auto; }
 
 footer, .app-footer {
@@ -2725,7 +2726,6 @@ button.profile-day-link:focus-visible {
   .intro .eyebrow { margin-bottom: 4px; }
   .app h1 { font-size: clamp(22px, 6.2vw, 30px); line-height: 1.14; }
   .lead { margin-top: 5px; font-size: 13.5px; line-height: 1.38; text-wrap: pretty; }
-  .intro-side { padding: 5px 10px; }
 
   /* Exact 4-Visible-Column Horizontally Scrollable Mobile Calendar (7 Logical Weekdays) */
   .calendar {
@@ -2755,14 +2755,15 @@ button.profile-day-link:focus-visible {
     scroll-snap-align: start;
   }
   .day {
+    --day-radius: 13px;
     min-height: 58px;
     padding: 9px;
-    border-radius: 13px;
+    border-radius: var(--day-radius);
     font-size: 15.5px;
   }
-  .day.is-today { padding: 8px; }
   .day.has-icon .day-mark { font-size: 22px; }
   .day.is-selected::after { top: 8px; right: 8px; width: 6px; height: 6px; }
+  .day.is-today.is-selected::after { top: 9px; right: 9px; }
   .day:not(.empty):focus-visible { outline-offset: -2px; }
   .lock { right: 7px; bottom: 7px; }
 
@@ -2866,8 +2867,7 @@ button.profile-day-link:focus-visible {
 
   .calendar { padding: 11px 10px; }
   .calendar-grid { --cal-gap: 6px; }
-  .day { min-height: 54px; padding: 8px; border-radius: 12px; font-size: 15px; }
-  .day.is-today { padding: 7px; }
+  .day { --day-radius: 12px; min-height: 54px; padding: 8px; border-radius: var(--day-radius); font-size: 15px; }
   .day.has-icon .day-mark { font-size: 20px; }
   .cal-pan-chip { min-height: 27px; padding: 0 8px; font-size: 10.5px; }
 

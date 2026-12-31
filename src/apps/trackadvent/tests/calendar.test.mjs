@@ -184,4 +184,16 @@ test('all 7 weekdays remain accessible inside the mobile touch scroll container 
   const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8')
   assert.match(css, /\.day-bg-img\s*\{[\s\S]*object-fit:\s*cover[\s\S]*filter:\s*blur\(/, 'calendar cover uses aspect-preserving cover + subtle blur')
   assert.match(css, /\.day-bg::after\s*\{[\s\S]*rgba\(/, 'calendar cover uses dark overlay scrim for readability')
+  assert.doesNotMatch(html, /Календарь тем/, 'redundant eyebrow removed from calendar card header')
+  assert.match(css, /\.calendar\s*\{[\s\S]*border-width:\s*2px;/, 'outer calendar contour increased to 2px')
+  assert.match(
+    css,
+    /\.day\.is-today::before\s*\{[\s\S]*z-index:\s*2;[\s\S]*pointer-events:\s*none;[\s\S]*inset 0 0 0 3px var\(--today-contour\)/,
+    'active day contour renders as non-shifting z-index:2 inset ring',
+  )
+  assert.doesNotMatch(
+    css,
+    /\.day\.is-today\s*\{[^}]*(padding:|border:\s*2px|border-width:)/,
+    'active day never mutates padding or border-width so calendar grid & content offsets stay 0px shifted',
+  )
 })

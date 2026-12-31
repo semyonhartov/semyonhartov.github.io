@@ -959,6 +959,9 @@ test('Redesigned icon-only right-aligned footer removes copyright/tagline, rende
   )
 
   const appHtml = renderToStaticMarkup(createElement(App))
+  assert.match(appHtml, /<h1>Музыкальный календарь<\/h1>/, 'universal season-neutral heading rendered')
+  assert.doesNotMatch(appHtml, /декабрьского/, 'hardcoded December phrasing removed')
+  assert.doesNotMatch(appHtml, /intro-side|Сегодня ·/, 'Live today pill removed above calendar')
   assert.match(appHtml, /<footer class="app-footer">/)
   assert.doesNotMatch(appHtml, /TrackAdvent © 2026/, 'copyright text removed from footer')
   assert.doesNotMatch(appHtml, /Собери свой декабрь по одному треку за раз\./, 'footer tagline removed')
