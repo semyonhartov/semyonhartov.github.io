@@ -330,7 +330,6 @@ export default function App({
   const canNext = effectiveIsAdmin || key(month) < today.slice(0, 7)
   // Global theme stays permanently bound to the global seasonal accent — never modified by selected day cards.
   const globalStyle = shellIntegrated ? undefined : (globalAccentStyle(seasonAccent(today), effectiveMode) as CSSProperties)
-  const todayLabel = new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: 'numeric', month: 'long' }).format(new Date())
   const modalOpen = Boolean(selected || authOpen || adminOpen || profileTarget)
   const emailState = getEmailVerificationState(authUser ?? effectiveSession?.user ?? null)
   const profileReady = profile !== null || (!profileLoading && externalNickname !== undefined)
@@ -401,11 +400,9 @@ export default function App({
       <div className="app-content">
         <section className="intro">
           <div className="intro-copy">
-            <p className="eyebrow">Одна тема. Один новый трек.</p>
-            <h1>Музыка каждого<br /><em>декабрьского дня.</em></h1>
-            <p className="lead">Случайная тема для вашего плейлиста каждый день</p>
+            <h1>Музыкальный календарь</h1>
+            <p className="lead">Открывайте доступные даты и делитесь треками или альбомами по теме дня.</p>
           </div>
-          <div className="intro-side"><span className="today-dot" />Сегодня · {todayLabel}</div>
         </section>
 
         {authAlert && (

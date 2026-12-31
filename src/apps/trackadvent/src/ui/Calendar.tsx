@@ -156,7 +156,6 @@ export function Calendar({
     <section className="calendar card" aria-label="Календарь месяца">
       <div className="calendar-head">
         <div className="calendar-title-wrap">
-          <p className="eyebrow">Календарь тем</p>
           <h2>{MONTHS[m]} <span>{y}</span></h2>
         </div>
         <div className="month-nav">
