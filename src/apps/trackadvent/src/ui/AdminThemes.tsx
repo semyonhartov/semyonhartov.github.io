@@ -1,14 +1,33 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { errorMessage, rpc } from '../lib/api'
+import {
+  monthEnd,
+  monthStart,
+  moscowToday,
+  planMonthThemeRefresh,
+  type ScheduledDaySnapshot,
+} from '../lib/date'
 import { supabase } from '../lib/supabase'
 import type { Theme } from '../lib/types'
+import { MONTHS } from './Calendar'
 import { Expandable } from './Expandable'
+import { IconArrowLeft, IconArrowRight, IconSparkle } from './Icons'
 import { Modal } from './Modal'
 import { ScrollArea } from './ScrollArea'
 
 type Draft = { id: string | null; title: string; description: string; weight: number; is_active: boolean; can_repeat_next_month: boolean }
 const EMPTY: Draft = { id: null, title: '', description: '', weight: 1, is_active: true, can_repeat_next_month: false }
 const fromTheme = (t: Theme): Draft => ({ id: t.id, title: t.title, description: t.description ?? '', weight: t.weight, is_active: t.is_active, can_repeat_next_month: t.can_repeat_next_month })
+
+function monthKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+
+function normalizeMonth(d: Date | undefined, fallbackToday: string): Date {
+  if (d) return new Date(d.getFullYear(), d.getMonth(), 1)
+  const [y, m] = fallbackToday.split('-').map(Number)
+  return new Date(y, m - 1, 1)
+}
 
 /** How a theme looks in the day popup — shared by list cards and the editor preview. */
 function ThemePreview({ title, description, active }: { title: string; description: string; active: boolean }) {
@@ -21,9 +40,23 @@ function ThemePreview({ title, description, active }: { title: string; descripti
   )
 }
 
-interface Props { onClose: () => void; onChanged: () => void; notify: (m: string) => void }
+interface Props {
+  initialMonth?: Date
+  today?: string
+  startDate?: string
+  onClose: () => void
+  onChanged: () => void
+  notify: (m: string) => void
+}
 
-export function AdminThemes({ onClose, onChanged, notify }: Props) {
+export function AdminThemes({
+  initialMonth,
+  today = moscowToday(),
+  startDate = '2026-12-01',
+  onClose,
+  onChanged,
+  notify,
+}: Props) {
   const [themes, setThemes] = useState<Theme[]>([])
   const [usage, setUsage] = useState<Record<string, number>>({})
   const [draft, setDraft] = useState<Draft>(EMPTY)
@@ -33,8 +66,15 @@ export function AdminThemes({ onClose, onChanged, notify }: Props) {
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [loading, setLoading] = useState(true)
 
+  const [targetMonth, setTargetMonth] = useState<Date>(() => normalizeMonth(initialMonth, today))
+  const [monthDays, setMonthDays] = useState<ScheduledDaySnapshot[]>([])
+  const [trackDates, setTrackDates] = useState<Set<string>>(() => new Set())
+  const [monthLoading, setMonthLoading] = useState(true)
+  const [refreshingMonth, setRefreshingMonth] = useState(false)
+  const [monthError, setMonthError] = useState('')
+
   const load = useCallback(async () => {
-    if (!supabase) return
+    if (!supabase) { setLoading(false); return }
     const [t, d] = await Promise.all([
       supabase.from('themes').select('*').order('title'),
       supabase.from('daily_days').select('theme_id'),
@@ -48,11 +88,68 @@ export function AdminThemes({ onClose, onChanged, notify }: Props) {
   }, [])
   useEffect(() => { void load() }, [load])
 
+  const loadMonthSnapshot = useCallback(async () => {
+    if (!supabase) { setMonthLoading(false); return }
+    setMonthLoading(true)
+    setMonthError('')
+    const firstDay = monthStart(targetMonth)
+    const lastDay = monthEnd(targetMonth)
+    const [daysRes, tracksRes] = await Promise.all([
+      supabase
+        .from('daily_days')
+        .select('day_date, theme_id, theme_title, theme_description, special_icon, accent_color')
+        .gte('day_date', firstDay)
+        .lte('day_date', lastDay),
+      supabase
+        .from('tracks')
+        .select('day_date')
+        .gte('day_date', firstDay)
+        .lte('day_date', lastDay),
+    ])
+    if (daysRes.error) {
+      setMonthError(`Не удалось проверить расписание месяца: ${daysRes.error.message}`)
+      setMonthDays([])
+      setTrackDates(new Set())
+      setMonthLoading(false)
+      return
+    }
+    setMonthDays((daysRes.data ?? []) as ScheduledDaySnapshot[])
+    setTrackDates(new Set((tracksRes.data ?? []).map((r) => r.day_date as string)))
+    setMonthLoading(false)
+  }, [targetMonth])
+
+  useEffect(() => { void loadMonthSnapshot() }, [loadMonthSnapshot])
+
   const activeCount = themes.filter((t) => t.is_active).length
   const current = themes.find((t) => t.id === draft.id) ?? null
   const isLastActive = !!current?.is_active && activeCount <= 1
   const visible = useMemo(() => themes.filter((t) => t.title.toLowerCase().includes(filter.toLowerCase())), [themes, filter])
   const dirty = draft.id ? JSON.stringify(draft) !== JSON.stringify(fromTheme(current ?? ({} as Theme))) : draft.title.trim() !== ''
+
+  const refreshPlan = useMemo(
+    () => planMonthThemeRefresh({
+      month: targetMonth,
+      today,
+      startDate,
+      days: monthDays,
+      themes,
+      trackDates,
+    }),
+    [targetMonth, today, startDate, monthDays, themes, trackDates],
+  )
+  const canPrevMonth = monthKey(targetMonth) > startDate.slice(0, 7)
+
+  const refreshSummary = useMemo(() => {
+    if (monthLoading) return 'Проверяем расписание месяца…'
+    const preserved: string[] = []
+    if (refreshPlan.skippedOpenOrFilled > 0) preserved.push(`открытых или с треками: ${refreshPlan.skippedOpenOrFilled}`)
+    if (refreshPlan.skippedManual > 0) preserved.push(`ручных: ${refreshPlan.skippedManual}`)
+    const preservedNote = preserved.length ? ` (пропущено — ${preserved.join(', ')})` : ''
+    if (refreshPlan.eligibleDates.length === 0) {
+      return `Нет предстоящих авто-дней для обновления${preservedNote}`
+    }
+    return `К обновлению: ${refreshPlan.eligibleDates.length} предст. дн.${preservedNote}`
+  }, [monthLoading, refreshPlan])
 
   function select(t: Theme | null) { setDraft(t ? fromTheme(t) : EMPTY); setError(''); setConfirmDelete(false) }
 
@@ -60,7 +157,7 @@ export function AdminThemes({ onClose, onChanged, notify }: Props) {
     setBusy(true); setError('')
     try {
       const id = await rpc<string>('admin_save_theme', { p_id: draft.id, p_title: draft.title.trim(), p_description: draft.description.trim() || null, p_weight: draft.weight, p_active: draft.is_active, p_repeat: draft.can_repeat_next_month })
-      await load(); onChanged()
+      await Promise.all([load(), loadMonthSnapshot()]); onChanged()
       setDraft((d) => ({ ...d, id }))
       notify(draft.id ? 'Тема сохранена' : 'Тема добавлена')
     } catch (e) { setError(errorMessage(e)) } finally { setBusy(false) }
@@ -70,14 +167,76 @@ export function AdminThemes({ onClose, onChanged, notify }: Props) {
     setBusy(true); setError('')
     try {
       await rpc('admin_delete_theme', { p_id: draft.id })
-      setDraft(EMPTY); setConfirmDelete(false); await load(); onChanged(); notify('Тема удалена')
+      setDraft(EMPTY); setConfirmDelete(false); await Promise.all([load(), loadMonthSnapshot()]); onChanged(); notify('Тема удалена')
     } catch (e) { setError(errorMessage(e)); setConfirmDelete(false) } finally { setBusy(false) }
+  }
+
+  async function refreshMonthThemes() {
+    if (!refreshPlan.eligibleDates.length || activeCount === 0 || refreshingMonth) return
+    setRefreshingMonth(true)
+    setMonthError('')
+    try {
+      const count = refreshPlan.eligibleDates.length
+      await rpc('admin_fill_dates', { p_dates: refreshPlan.eligibleDates })
+      await Promise.all([load(), loadMonthSnapshot()])
+      onChanged()
+      notify(`Обновлено тем на ${MONTHS[targetMonth.getMonth()]}: ${count} дн.`)
+    } catch (e) {
+      setMonthError(errorMessage(e))
+    } finally {
+      setRefreshingMonth(false)
+    }
   }
 
   return (
     <Modal label="Пул тем" onClose={onClose} className="admin-panel">
-      <p className="eyebrow">Admin · пул тем</p>
+      <p className="eyebrow">Управление пулом тем</p>
       <h2 className="modal-title">Темы дня <span className="count">{themes.length}</span></h2>
+
+      <section className="admin-month-bar" aria-label="Обновление тем на месяц">
+        <div className="admin-month-left">
+          <div className="admin-month-nav">
+            <button
+              type="button"
+              className="action-icon-btn"
+              disabled={!canPrevMonth || refreshingMonth}
+              onClick={() => setTargetMonth(new Date(targetMonth.getFullYear(), targetMonth.getMonth() - 1, 1))}
+              title="Предыдущий месяц"
+              aria-label="Предыдущий месяц для обновления тем"
+            >
+              <IconArrowLeft size={15} />
+            </button>
+            <strong className="admin-month-label">
+              {MONTHS[targetMonth.getMonth()]} {targetMonth.getFullYear()}
+            </strong>
+            <button
+              type="button"
+              className="action-icon-btn"
+              disabled={refreshingMonth}
+              onClick={() => setTargetMonth(new Date(targetMonth.getFullYear(), targetMonth.getMonth() + 1, 1))}
+              title="Следующий месяц"
+              aria-label="Следующий месяц для обновления тем"
+            >
+              <IconArrowRight size={15} />
+            </button>
+          </div>
+          <p className="admin-month-summary muted">{refreshSummary}</p>
+        </div>
+        <button
+          type="button"
+          className="btn primary admin-refresh-btn"
+          disabled={busy || refreshingMonth || monthLoading || activeCount === 0 || refreshPlan.eligibleDates.length === 0}
+          onClick={() => void refreshMonthThemes()}
+        >
+          <IconSparkle size={15} />
+          <span>{refreshingMonth ? 'Обновляем…' : 'Обновить месяц'}</span>
+        </button>
+      </section>
+
+      <Expandable open={Boolean(monthError)}>
+        {monthError ? <p className="alert" role="alert">{monthError}</p> : null}
+      </Expandable>
+
       <div className="admin-layout">
         <div className="admin-list">
           <div className="admin-search-bar">

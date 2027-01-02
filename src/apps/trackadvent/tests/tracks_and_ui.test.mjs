@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { build } from 'esbuild'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -50,15 +50,19 @@ await build({
         EXPORT_CARD_WIDTH,
         MIN_DAY_CARD_EXPORT_WIDTH,
         MIN_USER_GROUP_EXPORT_WIDTH,
+        MONTH_EXPORT_WIDTH,
         approximateTextMeasurer,
         normalizeExportLikeCount,
         wrapTextLines,
         layoutDayCardExport,
         layoutUserGroupExport,
+        layoutMonthCalendarExport,
         drawUserGroupLayoutToContext,
+        drawMonthCalendarLayoutToContext,
       } from './src/lib/sharePng.ts'
       export { dayTonalSpotStyle, generateTonalSpotPalette } from './src/lib/color.ts'
       export { default as App } from './src/ui/App.tsx'
+      export { AdminThemes } from './src/ui/AdminThemes.tsx'
       export { DayShareCard } from './src/ui/DayShareCard.tsx'
       export { TrackFeed } from './src/ui/TrackFeed.tsx'
       export { Collapsible } from './src/ui/Collapsible.tsx'
@@ -117,15 +121,19 @@ const {
   EXPORT_CARD_WIDTH,
   MIN_DAY_CARD_EXPORT_WIDTH,
   MIN_USER_GROUP_EXPORT_WIDTH,
+  MONTH_EXPORT_WIDTH,
   approximateTextMeasurer,
   normalizeExportLikeCount,
   wrapTextLines,
   layoutDayCardExport,
   layoutUserGroupExport,
+  layoutMonthCalendarExport,
   drawUserGroupLayoutToContext,
+  drawMonthCalendarLayoutToContext,
   dayTonalSpotStyle,
   generateTonalSpotPalette,
   App,
+  AdminThemes,
   DayShareCard,
   TrackFeed,
   Collapsible,
@@ -1196,4 +1204,139 @@ test('Follow-up fixes: collapsible profile publication groups, sticky-bottom foo
   assert.match(mobileBlock, /\.calendar-mobile-bar\s*\{[\s\S]*display:\s*flex;/)
   const mobileFooterRule = mobileBlock.match(/footer,\s*\.app-footer\s*\{[^}]*\}/)?.[0] ?? ''
   assert.doesNotMatch(mobileFooterRule, /margin-top:\s*\d+px/, 'mobile footer keeps margin-top:auto instead of fixed margin-top')
+})
+
+test('Completed-month PNG export has zero outer rounding, excludes buttons/legends, renders hartov.ru/trackadvent in display font and user nickname', () => {
+  const plan = layoutMonthCalendarExport({
+    month: new Date(2026, 11, 1),
+    mode: 'dark',
+    nickname: 'test_hartov',
+    days: {
+      '2026-12-01': {
+        day_date: '2026-12-01',
+        theme_title: '«Старт»',
+        theme_description: 'Описание.',
+        special_icon: '🎄',
+        accent_color: '#c4506f',
+        user_cover_url: 'https://avatars.yandex.net/get-music-content/1/400x400',
+      },
+      '2026-12-31': {
+        day_date: '2026-12-31',
+        theme_title: '«Финал»',
+        theme_description: null,
+        special_icon: null,
+        accent_color: null,
+        user_cover_url: null,
+      },
+    },
+  })
+
+  assert.equal(plan.width, MONTH_EXPORT_WIDTH)
+  assert.equal(plan.outerRadius, 0, 'outer PNG has zero corner rounding so JPG/WEBP conversion leaves no white corners')
+  assert.equal(plan.monthTitle, 'Декабрь')
+  assert.equal(plan.yearText, '2026')
+  assert.equal(plan.cells.length, 31)
+  assert.equal(plan.cells[0].mark, '🎄')
+  assert.equal(plan.cells[0].isCustomIcon, true)
+  assert.equal(plan.cells[30].mark, '31')
+  assert.equal(plan.brandText, 'hartov.ru/trackadvent')
+  assert.match(plan.brandFont, /Unbounded/, 'brand URL uses display heading font Unbounded')
+  assert.equal(plan.nickname, 'test_hartov')
+
+  const drawnCalls = []
+  const rectOps = []
+  const noop = () => {}
+  const mockGrad = { addColorStop: noop }
+  const mockCtx = {
+    font: '',
+    save: noop, restore: noop, beginPath: noop, closePath: noop, rect: noop,
+    roundRect(x, y, w, h, r) { rectOps.push({ op: 'roundRect', x, y, w, h, r }) },
+    strokeRect(x, y, w, h) { rectOps.push({ op: 'strokeRect', x, y, w, h }) },
+    fillRect(x, y, w, h) { rectOps.push({ op: 'fillRect', x, y, w, h }) },
+    clip: noop, fill: noop, stroke: noop, moveTo: noop, lineTo: noop, drawImage: noop,
+    createLinearGradient: () => mockGrad,
+    createRadialGradient: () => mockGrad,
+    fillText(text, x, y) { drawnCalls.push({ text: String(text), x, y, font: this.font }) },
+    measureText: (s) => ({ width: s.length * 7 }),
+  }
+
+  drawMonthCalendarLayoutToContext(mockCtx, plan, {})
+
+  assert.ok(
+    rectOps.some((r) => r.op === 'fillRect' && r.x === 0 && r.y === 0 && r.w === plan.width && r.h === plan.height),
+    'outer background fills full rectangular canvas edge-to-edge',
+  )
+  assert.ok(
+    !rectOps.some((r) => r.op === 'roundRect' && r.w === plan.width && r.h === plan.height),
+    'outer canvas is never clipped with roundRect',
+  )
+
+  const texts = drawnCalls.map((c) => c.text)
+  assert.ok(texts.includes('Декабрь'))
+  assert.ok(texts.includes('2026'))
+  assert.ok(texts.includes('test_hartov'), 'bottom-left user nickname drawn')
+  const brandCall = drawnCalls.find((c) => c.text === 'hartov.ru/trackadvent')
+  assert.ok(brandCall, 'bottom-right hartov.ru/trackadvent drawn')
+  assert.match(brandCall.font, /Unbounded/, 'brand text drawn with Unbounded display font')
+  for (const forbidden of ['Сегодня', 'Скоро', 'Все даты по Москве (UTC+3)', 'Скачать']) {
+    assert.ok(!texts.includes(forbidden), `exported calendar omits "${forbidden}"`)
+  }
+})
+
+test('Day card icon buttons replace squeezing text labels and CSS fixes mobile draft & track wrapping', () => {
+  const adderHtml = renderToStaticMarkup(createElement(TrackAdder, {
+    day: '2027-01-02',
+    signedIn: true,
+    isAdmin: false,
+    profile: { nickname: 'test_hartov' },
+    embedded: true,
+    onNeedAuth() {},
+    onProfile() {},
+    onPublished() {},
+  }))
+  assert.match(adderHtml, /class="icon-btn primary search-submit-btn"[^>]*aria-label="Найти"/)
+  assert.doesNotMatch(adderHtml, />Найти<\/button>/, 'search button replaced with compact icon button')
+
+  const adminHtml = renderToStaticMarkup(createElement(AdminThemes, {
+    initialMonth: new Date(2027, 0, 1),
+    today: '2027-01-02',
+    startDate: '2026-12-01',
+    onClose() {},
+    onChanged() {},
+    notify() {},
+  }))
+  assert.match(adminHtml, /class="admin-month-bar"/)
+  assert.match(adminHtml, /Обновить месяц/)
+  assert.match(adminHtml, /январь 2027/)
+
+  const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8')
+  assert.match(css, /\.preview\s*\{[\s\S]*display:\s*grid;[\s\S]*grid-template-columns:\s*auto minmax\(0,\s*1fr\) auto;/, 'draft preview uses stable 3-column CSS grid')
+  assert.match(css, /\.preview-badges \.chip\s*\{[\s\S]*white-space:\s*nowrap;/, 'preview metadata chips stay single-line')
+  assert.match(css, /\.track > \.entry-links-row\s*\{[\s\S]*grid-column:\s*2 \/ -1;/, 'platform pills span under track actions')
+  assert.match(css, /\.pick-text strong\s*\{[\s\S]*overflow-wrap:\s*break-word;/, 'track titles wrap at word boundaries instead of arbitrary mid-word breaks')
+})
+
+test('TrackAdvent theme pool SQL file lives in sql/ (no supabase/ dir) and formats 55+ themes with guillemets and trailing periods', () => {
+  const repoRoot = new URL('../../../..', import.meta.url)
+  assert.equal(existsSync(new URL('./supabase', repoRoot)), false, 'no supabase/ directory in public repo')
+
+  const sqlPath = new URL('./sql/202701020001_trackadvent_themes_pool.sql', repoRoot)
+  assert.equal(existsSync(sqlPath), true, 'theme pool SQL file exists in sql/')
+  const sql = readFileSync(sqlPath, 'utf8')
+
+  const seedSection = sql.match(/with seed_themes\(title,\s*description\) as \(\s*values([\s\S]*?)\),\s*updated_existing/i)?.[1] ?? ''
+  const tuples = [...seedSection.matchAll(/\(\s*'([^']+)'\s*,\s*'([^']+)'\s*\)/g)]
+  assert.ok(tuples.length >= 55, `contains at least 55 themes for 1.5-2 months (got ${tuples.length})`)
+
+  const seen = new Set()
+  for (const [, title, description] of tuples) {
+    assert.match(title, /^«[^«»]+»$/, `theme title wrapped strictly in «...»: ${title}`)
+    assert.ok(title.length <= 120, `theme title fits DB 120-char limit: ${title}`)
+    assert.match(description, /\.$/, `theme description ends with a period: ${description}`)
+    assert.doesNotMatch(description, /\.\.$/, `theme description has no double period: ${description}`)
+    assert.ok(description.length <= 500, `theme description fits DB 500-char limit: ${title}`)
+    const norm = title.toLowerCase()
+    assert.equal(seen.has(norm), false, `duplicate theme title detected: ${title}`)
+    seen.add(norm)
+  }
 })
