@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { errorMessage } from '../lib/api'
 import { cellAccentStyle, seasonAccent } from '../lib/color'
-import { ymd } from '../lib/date'
+import { isCompletedMonth, ymd } from '../lib/date'
+import { downloadMonthCalendarPng } from '../lib/sharePng'
 import type { CalendarDay, ThemeMode } from '../lib/types'
-import { IconArrowLeft, IconArrowRight, IconLock } from './Icons'
+import { IconArrowLeft, IconArrowRight, IconDownload, IconLock } from './Icons'
 
 const WEEKDAYS = ['ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ', 'ВС']
 export const MONTHS = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь']
@@ -14,10 +16,12 @@ interface Props {
   selectedDate?: string | null
   mode: ThemeMode
   isAdmin: boolean
+  nickname?: string | null
   canPrev: boolean
   canNext: boolean
   onMonth: (delta: number) => void
   onOpen: (date: string) => void
+  onNotify?: (message: string) => void
 }
 
 /** Returns 0..6 (Mon..Sun) weekday column index for a YYYY-MM-DD date string. */
@@ -33,16 +37,20 @@ export function Calendar({
   selectedDate = null,
   mode,
   isAdmin,
+  nickname = null,
   canPrev,
   canNext,
   onMonth,
   onOpen,
+  onNotify,
 }: Props) {
   const y = month.getFullYear(), m = month.getMonth()
   const monthPrefix = `${y}-${String(m + 1).padStart(2, '0')}-`
   const offset = (new Date(y, m, 1).getDay() + 6) % 7
   const length = new Date(y, m + 1, 0).getDate()
   const cells: (number | null)[] = [...Array(offset).fill(null), ...Array.from({ length }, (_, i) => i + 1)]
+  const completedMonth = isCompletedMonth(month, today)
+  const [exportingMonth, setExportingMonth] = useState(false)
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const panGuardRef = useRef<{ active: boolean; startLeft: number; moved: boolean }>({
@@ -148,6 +156,19 @@ export function Calendar({
     el.scrollTo({ left: target, behavior: 'smooth' })
   }
 
+  async function handleExportMonth() {
+    if (!completedMonth || exportingMonth) return
+    setExportingMonth(true)
+    try {
+      await downloadMonthCalendarPng({ month, days, mode, nickname })
+      onNotify?.(`Календарь за ${MONTHS[m]} ${y} сохранён в PNG`)
+    } catch (e) {
+      onNotify?.(errorMessage(e, 'Не удалось сохранить календарь в PNG'))
+    } finally {
+      setExportingMonth(false)
+    }
+  }
+
   const isScrollableMobile = scrollHint.thumbRatio < 0.98
   const thumbWidthPct = Math.round(scrollHint.thumbRatio * 100)
   const thumbLeftPct = Math.round(scrollHint.ratio * (100 - thumbWidthPct))
@@ -159,6 +180,19 @@ export function Calendar({
           <h2>{MONTHS[m]} <span>{y}</span></h2>
         </div>
         <div className="month-nav">
+          {completedMonth && (
+            <button
+              type="button"
+              className="btn calendar-download-btn"
+              disabled={exportingMonth}
+              onClick={() => void handleExportMonth()}
+              title={`Скачать календарь за ${MONTHS[m]} ${y} в PNG`}
+              aria-label={`Скачать календарь за ${MONTHS[m]} ${y}`}
+            >
+              <IconDownload size={16} />
+              <span>{exportingMonth ? 'Готовим…' : 'Скачать'}</span>
+            </button>
+          )}
           <button type="button" className="icon-btn" title="Предыдущий месяц" aria-label="Предыдущий месяц" disabled={!canPrev} onClick={() => onMonth(-1)}>
             <IconArrowLeft size={17} />
           </button>

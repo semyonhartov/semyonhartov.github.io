@@ -289,7 +289,7 @@ export default function App({
   const effectiveMode: ThemeMode = externalMode ?? mode
   const effectiveSession = session ?? externalSession ?? null
   const effectiveAuthLoading = externalAuthLoading !== undefined ? (externalAuthLoading && authLoading) : authLoading
-  const effectiveNickname = profile ? profile.nickname : (externalNickname !== undefined ? externalNickname : null)
+  const effectiveNickname = profile?.nickname || externalNickname || null
   const effectiveIsAdmin = isAdmin || Boolean(externalIsAdmin)
   const handleNeedAuth = useCallback(() => {
     if (onExternalNeedAuth) {
@@ -428,10 +428,12 @@ export default function App({
           selectedDate={selected ?? activeDate}
           mode={effectiveMode}
           isAdmin={effectiveIsAdmin}
+          nickname={effectiveNickname}
           canPrev={canPrev}
           canNext={canNext}
           onMonth={(delta) => setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1))}
           onOpen={openDay}
+          onNotify={notify}
         />
       </div>
 
@@ -519,7 +521,16 @@ export default function App({
         />
       )}
       {authOpen && <AuthDialog onClose={() => setAuthOpen(false)} onDone={(m) => { setAuthOpen(false); if (m) notify(m) }} />}
-      {adminOpen && <AdminThemes onClose={() => setAdminOpen(false)} onChanged={() => void loadMonth()} notify={notify} />}
+      {adminOpen && (
+        <AdminThemes
+          initialMonth={month}
+          today={today}
+          startDate={startDate}
+          onClose={() => setAdminOpen(false)}
+          onChanged={() => void loadMonth()}
+          notify={notify}
+        />
+      )}
       {notice && <div className={`toast ${noticeClosing ? 'is-closing' : ''}`} role="status">{notice}</div>}
     </main>
   )

@@ -259,7 +259,9 @@ export function TrackFeed({
           const entryLinks = resolveOutboundEntryLinks(t, preferredProvider)
           const primaryProviderMeta = getProviderMeta(entryLinks.primary.provider)
           const hasAdditionalLinks = entryLinks.additional.length > 0
+          const showEntryLinks = !isReordering && (hasAdditionalLinks || entryLinks.primary.provider !== 'yandex_music')
           const hasTracklist = !isReordering && isAlbum && Array.isArray(t.album_tracks) && t.album_tracks.length > 0
+          const actionCount = isReordering ? 2 : 1 + (hasTracklist ? 1 : 0) + (canManage ? 2 : 0)
           const tracklistOpen = Boolean(expandedAlbums[t.id])
           const isFresh = Boolean(freshIds?.has(t.id))
           const isRemoving = removingId === t.id
@@ -272,6 +274,7 @@ export function TrackFeed({
               className={[
                 'track',
                 isAlbum && 'is-album',
+                showEntryLinks && 'has-links',
                 isFresh && 'is-fresh',
                 isRemoving && 'is-removing',
                 isReordering && 'is-reorder-row',
@@ -373,37 +376,16 @@ export function TrackFeed({
                   </a>
                 )}
                 <small className="entry-meta">{metaParts.join(' · ')}</small>
-                {!isReordering && (hasAdditionalLinks || entryLinks.primary.provider !== 'yandex_music') && (
-                  <div className="entry-links-row" data-export-ignore="true" aria-label="Ссылки на музыкальные платформы">
-                    <span
-                      className={`platform-origin-label ${primaryProviderMeta.badgeClass}`}
-                      title={`Основная ссылка в названии: ${primaryProviderMeta.label}`}
-                    >
-                      {primaryProviderMeta.shortLabel}
-                    </span>
-                    {entryLinks.additional.map((link) => {
-                      const pm = getProviderMeta(link.provider)
-                      const isSearch = link.link_type === 'search' || link.verification_status === 'search_shortcut'
-                      const label = isSearch ? `Поиск: ${pm.shortLabel}` : pm.shortLabel
-                      return (
-                        <a
-                          key={link.url}
-                          className={`platform-link-pill ${pm.badgeClass}`}
-                          href={link.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={isSearch ? `Поиск в ${pm.label}` : `Открыть в ${pm.label}`}
-                        >
-                          <span>{label}</span>
-                          <IconExternal size={10} />
-                        </a>
-                      )
-                    })}
-                  </div>
-                )}
               </div>
 
-              <span className="track-actions" data-export-ignore="true">
+              <span
+                className={[
+                  'track-actions',
+                  !isReordering && actionCount >= 3 && 'is-multi',
+                  !isReordering && actionCount >= 4 && 'is-quad',
+                ].filter(Boolean).join(' ')}
+                data-export-ignore="true"
+              >
                 {isReordering ? (
                   <>
                     <button
@@ -481,6 +463,35 @@ export function TrackFeed({
                   </>
                 )}
               </span>
+
+              {showEntryLinks && (
+                <div className="entry-links-row" data-export-ignore="true" aria-label="Ссылки на музыкальные платформы">
+                  <span
+                    className={`platform-origin-label ${primaryProviderMeta.badgeClass}`}
+                    title={`Основная ссылка в названии: ${primaryProviderMeta.label}`}
+                  >
+                    {primaryProviderMeta.shortLabel}
+                  </span>
+                  {entryLinks.additional.map((link) => {
+                    const pm = getProviderMeta(link.provider)
+                    const isSearch = link.link_type === 'search' || link.verification_status === 'search_shortcut'
+                    const label = isSearch ? `Поиск: ${pm.shortLabel}` : pm.shortLabel
+                    return (
+                      <a
+                        key={link.url}
+                        className={`platform-link-pill ${pm.badgeClass}`}
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={isSearch ? `Поиск в ${pm.label}` : `Открыть в ${pm.label}`}
+                      >
+                        <span>{label}</span>
+                        <IconExternal size={10} />
+                      </a>
+                    )
+                  })}
+                </div>
+              )}
 
               {hasTracklist && (
                 <Expandable
@@ -581,14 +592,13 @@ export function TrackFeed({
                   <>
                     <button
                       type="button"
-                      className="chip-btn reorder-save-btn"
+                      className="action-icon-btn reorder-save-btn"
                       onClick={() => void commitReorder(group.key)}
                       disabled={savingOrder}
                       title="Сохранить порядок треков"
                       aria-label="Сохранить порядок треков"
                     >
-                      <IconCheck size={14} />
-                      <span>{savingOrder ? 'Сохраняем…' : 'Сохранить'}</span>
+                      <IconCheck size={16} />
                     </button>
                     <button
                       type="button"

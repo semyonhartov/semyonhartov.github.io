@@ -197,3 +197,32 @@ test('all 7 weekdays remain accessible inside the mobile touch scroll container 
     'active day never mutates padding or border-width so calendar grid & content offsets stay 0px shifted',
   )
 })
+
+test('Calendar shows "Скачать" button strictly for completed months and hides it for active or future months', () => {
+  const completedHtml = renderToStaticMarkup(createElement(Calendar, {
+    ...props,
+    month: new Date(2026, 11, 1),
+    today: '2027-01-02',
+    nickname: 'semyon',
+    days: sampleDays,
+  }))
+  assert.match(completedHtml, /class="btn calendar-download-btn"/)
+  assert.match(completedHtml, /aria-label="Скачать календарь за декабрь 2026"/)
+  assert.match(completedHtml, />Скачать</)
+
+  const currentMonthHtml = renderToStaticMarkup(createElement(Calendar, {
+    ...props,
+    month: new Date(2027, 0, 1),
+    today: '2027-01-02',
+    days: {},
+  }))
+  assert.doesNotMatch(currentMonthHtml, /calendar-download-btn/)
+
+  const lastDayOfMonthHtml = renderToStaticMarkup(createElement(Calendar, {
+    ...props,
+    month: new Date(2026, 11, 1),
+    today: '2026-12-31',
+    days: sampleDays,
+  }))
+  assert.doesNotMatch(lastDayOfMonthHtml, /calendar-download-btn/, 'month is not completed on its final day')
+})

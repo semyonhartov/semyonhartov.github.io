@@ -35,7 +35,7 @@ import type {
   UnifiedSearchResponse,
 } from '../lib/types'
 import { Expandable } from './Expandable'
-import { IconChevronDown, IconClose, IconDisc, IconLink, IconMusic, IconPlay, IconPlus, IconSearch } from './Icons'
+import { IconArrowRight, IconCheck, IconChevronDown, IconClose, IconDisc, IconLink, IconMusic, IconPlay, IconPlus, IconSearch } from './Icons'
 import { ScrollArea } from './ScrollArea'
 
 interface Props {
@@ -144,7 +144,9 @@ function UnifiedResultRow({ r, onSelect }: { r: UnifiedMusicResult; onSelect: ()
           ))}
         </span>
       </span>
-      <span className="pick-action">Выбрать</span>
+      <span className="pick-action-icon" aria-hidden="true">
+        <IconPlus size={16} />
+      </span>
     </button>
   )
 }
@@ -157,7 +159,9 @@ function AlbumSubtrackRow({ t, onClick }: { t: TrackMeta; onClick: () => void })
         <strong>{t.title}</strong>
         <small>{t.artist || 'Исполнитель не указан'}</small>
       </span>
-      <span className="pick-action">Выбрать</span>
+      <span className="pick-action-icon" aria-hidden="true">
+        <IconPlus size={16} />
+      </span>
     </button>
   )
 }
@@ -209,12 +213,13 @@ function LinksManager({
         </span>
         <button
           type="button"
-          className="link-add-toggle"
+          className={`action-icon-btn link-add-toggle-btn ${adding ? 'on' : ''}`.trim()}
           disabled={disabled}
+          title={adding ? 'Скрыть поле ссылки' : 'Добавить ссылку'}
+          aria-label={adding ? 'Скрыть поле ссылки' : 'Добавить ссылку на платформу'}
           onClick={() => { setAdding((v) => !v); setExtraError('') }}
         >
-          <IconPlus size={12} />
-          <span>{adding ? 'Скрыть' : 'Добавить ссылку'}</span>
+          {adding ? <IconClose size={14} /> : <IconPlus size={15} />}
         </button>
       </div>
 
@@ -271,8 +276,15 @@ function LinksManager({
                 placeholder="https://music.apple.com/… или youtube.com / open.spotify.com"
                 aria-label="Дополнительная ссылка на трек или альбом"
               />
-              <button type="button" className="btn" disabled={disabled || !extraUrl.trim()} onClick={addExtraLink}>
-                Добавить
+              <button
+                type="button"
+                className="icon-btn primary"
+                disabled={disabled || !extraUrl.trim()}
+                title="Добавить ссылку"
+                aria-label="Добавить ссылку"
+                onClick={addExtraLink}
+              >
+                <IconCheck size={17} />
               </button>
             </div>
             {extraError && <p className="alert" role="alert">{extraError}</p>}
@@ -868,8 +880,13 @@ export function TrackAdder({
             />
           </div>
         </label>
-        <button className="btn primary" disabled={isLoading}>
-          {isLoading ? (looksUrl ? 'Загружаем…' : 'Ищем…') : 'Найти'}
+        <button
+          className={`icon-btn primary search-submit-btn ${isLoading ? 'is-busy' : ''}`.trim()}
+          disabled={isLoading}
+          title={looksUrl ? 'Загрузить по ссылке' : 'Найти'}
+          aria-label={looksUrl ? 'Загрузить по ссылке' : 'Найти'}
+        >
+          {looksUrl ? <IconArrowRight size={18} /> : <IconSearch size={18} />}
         </button>
       </form>
 
@@ -1025,19 +1042,34 @@ export function TrackAdder({
                     .join(' · ')}
                 </small>
               </div>
-              <div className="btn-row">
-                <button type="button" className="btn ghost" onClick={resetPreview} disabled={busy}>Отмена</button>
+              <div className="preview-actions">
                 <button
                   type="button"
-                  className="btn primary"
+                  className="icon-btn preview-cancel-btn"
+                  onClick={resetPreview}
+                  disabled={busy}
+                  title="Отменить выбор"
+                  aria-label="Отменить выбор"
+                >
+                  <IconClose size={17} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn primary preview-confirm-btn"
                   onClick={() => void publishDraft()}
                   disabled={busy}
-                >
-                  {busy
-                    ? 'Публикуем…'
-                    : replaceId
+                  title={
+                    replaceId
                       ? (draft.kind === 'album' ? 'Заменить на альбом' : 'Сохранить замену')
-                      : (draft.kind === 'album' ? 'Опубликовать альбом' : 'Опубликовать')}
+                      : (draft.kind === 'album' ? 'Опубликовать альбом' : 'Опубликовать')
+                  }
+                  aria-label={
+                    replaceId
+                      ? (draft.kind === 'album' ? 'Заменить на альбом' : 'Сохранить замену')
+                      : (draft.kind === 'album' ? 'Опубликовать альбом' : 'Опубликовать')
+                  }
+                >
+                  <IconCheck size={18} />
                 </button>
               </div>
             </article>

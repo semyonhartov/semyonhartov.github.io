@@ -1,5 +1,5 @@
 import { generateTonalSpotPalette, isHex, seasonAccent, type TonalSpotPalette } from './color'
-import { formatLongDate } from './date'
+import { formatLongDate, monthStart, pad, ymd } from './date'
 import {
   formatReleaseDate,
   formatTrackCount,
@@ -9,7 +9,7 @@ import {
   safeFilenameSlug,
   type TrackGroup,
 } from './tracks'
-import type { ThemeMode } from './types'
+import type { CalendarDay, ThemeMode } from './types'
 
 /**
  * Standalone, viewport-independent PNG export renderer for TrackAdvent.
@@ -27,11 +27,92 @@ import type { ThemeMode } from './types'
 export const EXPORT_CARD_WIDTH = 600
 export const MIN_DAY_CARD_EXPORT_WIDTH = 380
 export const MIN_USER_GROUP_EXPORT_WIDTH = 340
+export const MONTH_EXPORT_WIDTH = 920
 const DEFAULT_EXPORT_SCALE = 3
 const MAX_CANVAS_DIMENSION = 14_400
 
 const FONT_DISPLAY = "'Unbounded', 'Google Sans', system-ui, -apple-system, sans-serif"
 const FONT_BODY = "'Google Sans', system-ui, -apple-system, sans-serif"
+
+const EXPORT_WEEKDAYS = ['ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ', 'ВС'] as const
+const EXPORT_MONTHS = [
+  'Январь',
+  'Февраль',
+  'Март',
+  'Апрель',
+  'Май',
+  'Июнь',
+  'Июль',
+  'Август',
+  'Сентябрь',
+  'Октябрь',
+  'Ноябрь',
+  'Декабрь',
+] as const
+
+export interface MonthCalendarExportData {
+  month: Date
+  days: Record<string, CalendarDay>
+  mode: ThemeMode
+  nickname?: string | null
+  width?: number
+}
+
+export interface MonthCalendarCellLayout {
+  date: string
+  dayNumber: number
+  col: number
+  row: number
+  x: number
+  y: number
+  width: number
+  height: number
+  mark: string
+  isCustomIcon: boolean
+  coverUrl: string | null
+  accentColor: string | null
+}
+
+export interface MonthCalendarExportLayout {
+  kind: 'month-calendar'
+  width: number
+  height: number
+  /** Always 0 so PNG -> JPG/WEBP conversion in social posts never reveals white outer corners. */
+  outerRadius: 0
+  padX: number
+  padTop: number
+  padBottom: number
+  contentWidth: number
+  seed: string
+  mode: ThemeMode
+  palette: TonalSpotPalette
+  monthTitle: string
+  yearText: string
+  titleFont: string
+  yearFont: string
+  titleY: number
+  titleLetterSpacing: number
+  weekdays: readonly string[]
+  weekdayFont: string
+  weekdayY: number
+  gridX: number
+  gridY: number
+  cellWidth: number
+  cellHeight: number
+  cellGap: number
+  cellRadius: number
+  rowCount: number
+  cells: MonthCalendarCellLayout[]
+  footerY: number
+  footerHeight: number
+  nickname: string
+  nicknameFont: string
+  nicknameMaxWidth: number
+  brandText: string
+  brandFont: string
+  brandLetterSpacing: number
+  brandWidth: number
+}
 
 export type TextMeasurer = (text: string, font: string, letterSpacingPx?: number) => number
 
@@ -736,10 +817,14 @@ async function ensureExportFontsLoaded(): Promise<void> {
   try {
     await Promise.allSettled([
       document.fonts.load(`600 24px 'Unbounded'`, 'Музыка TrackAdvent'),
-      document.fonts.load(`700 13px 'Unbounded'`, 't. trackadvent'),
+      document.fonts.load(
+        `600 26px 'Unbounded'`,
+        'hartov.ru/trackadvent Январь Февраль Март Апрель Май Июнь Июль Август Сентябрь Октябрь Ноябрь Декабрь 2026 2027',
+      ),
+      document.fonts.load(`700 13px 'Unbounded'`, 't. trackadvent hartov.ru/trackadvent'),
       document.fonts.load(`400 15.5px 'Google Sans'`, 'Музыка каждого дня'),
       document.fonts.load(`600 15px 'Google Sans'`, 'Альбом треков'),
-      document.fonts.load(`700 17px 'Google Sans'`, 'Публикации'),
+      document.fonts.load(`700 17px 'Google Sans'`, 'Публикации 0123456789'),
     ])
     await document.fonts.ready
   } catch {
@@ -1254,4 +1339,360 @@ export async function downloadUserGroupPng(data: UserGroupExportData, filename?:
   const blob = await renderUserGroupPngBlob(data)
   const slug = safeFilenameSlug(data.group.nickname)
   triggerBlobDownload(blob, filename ?? `trackadvent-${data.date}-${slug}.png`)
+}
+
+/**
+ * Computes a standalone, sharp-cornered (outerRadius = 0) monthly calendar PNG layout
+ * for completed months. Interactive navigation/download controls and legend/timezone captions
+ * are excluded; the footer shows the user's nickname on the left and `hartov.ru/trackadvent`
+ * in the display heading typeface (`Unbounded`) on the right.
+ */
+export function layoutMonthCalendarExport(
+  data: MonthCalendarExportData,
+  measure: TextMeasurer = approximateTextMeasurer,
+): MonthCalendarExportLayout {
+  const y = data.month.getFullYear()
+  const m = data.month.getMonth()
+  const width = data.width !== undefined ? Math.max(680, Math.round(data.width)) : MONTH_EXPORT_WIDTH
+  const padX = 30
+  const padTop = 26
+  const padBottom = 22
+  const contentWidth = width - padX * 2
+  const cellGap = 8
+  const cellWidth = Math.floor((contentWidth - cellGap * 6) / 7)
+  const actualGridWidth = cellWidth * 7 + cellGap * 6
+  const gridX = Math.round((width - actualGridWidth) / 2)
+  const cellHeight = Math.round(cellWidth * (92 / 116))
+  const cellRadius = 14
+
+  const seed = seasonAccent(monthStart(data.month)).toLowerCase()
+  const palette = generateTonalSpotPalette(seed, data.mode)
+
+  const monthTitle = EXPORT_MONTHS[m] ?? ''
+  const yearText = String(y)
+  const titleFont = `600 26px ${FONT_DISPLAY}`
+  const yearFont = `500 17px ${FONT_BODY}`
+  const titleLetterSpacing = -0.5
+  const titleY = padTop
+  const titleRowHeight = 32
+
+  const weekdayFont = `700 11.5px ${FONT_BODY}`
+  const weekdayY = titleY + titleRowHeight + 14
+  const weekdayHeight = 24
+  const gridY = weekdayY + weekdayHeight + 8
+
+  const offset = (new Date(y, m, 1).getDay() + 6) % 7
+  const length = new Date(y, m + 1, 0).getDate()
+  const rowCount = Math.ceil((offset + length) / 7)
+
+  const cells: MonthCalendarCellLayout[] = []
+  for (let dayNum = 1; dayNum <= length; dayNum++) {
+    const slot = offset + (dayNum - 1)
+    const col = slot % 7
+    const row = Math.floor(slot / 7)
+    const date = ymd(y, m, dayNum)
+    const info = data.days[date]
+    const icon = info?.special_icon?.trim() || null
+    const coverUrl = info?.user_cover_url?.trim() || null
+    const accentColor = isHex(info?.accent_color) ? info.accent_color.toLowerCase() : null
+
+    cells.push({
+      date,
+      dayNumber: dayNum,
+      col,
+      row,
+      x: gridX + col * (cellWidth + cellGap),
+      y: gridY + row * (cellHeight + cellGap),
+      width: cellWidth,
+      height: cellHeight,
+      mark: icon ?? String(dayNum),
+      isCustomIcon: Boolean(icon),
+      coverUrl,
+      accentColor,
+    })
+  }
+
+  const gridHeight = rowCount * cellHeight + Math.max(0, rowCount - 1) * cellGap
+  const footerY = gridY + gridHeight + 18
+  const footerHeight = 32
+
+  const brandText = 'hartov.ru/trackadvent'
+  const brandFont = `600 13.5px ${FONT_DISPLAY}`
+  const brandLetterSpacing = -0.25
+  const brandWidth = Math.ceil(measure(brandText, brandFont, brandLetterSpacing))
+
+  const nickname = data.nickname?.trim() ?? ''
+  const nicknameFont = `600 14.5px ${FONT_BODY}`
+  const nicknameMaxWidth = Math.max(120, actualGridWidth - brandWidth - 20)
+
+  const height = footerY + footerHeight + padBottom
+
+  return {
+    kind: 'month-calendar',
+    width,
+    height,
+    outerRadius: 0,
+    padX: gridX,
+    padTop,
+    padBottom,
+    contentWidth: actualGridWidth,
+    seed,
+    mode: data.mode,
+    palette,
+    monthTitle,
+    yearText,
+    titleFont,
+    yearFont,
+    titleY,
+    titleLetterSpacing,
+    weekdays: EXPORT_WEEKDAYS,
+    weekdayFont,
+    weekdayY,
+    gridX,
+    gridY,
+    cellWidth,
+    cellHeight,
+    cellGap,
+    cellRadius,
+    rowCount,
+    cells,
+    footerY,
+    footerHeight,
+    nickname,
+    nicknameFont,
+    nicknameMaxWidth,
+    brandText,
+    brandFont,
+    brandLetterSpacing,
+    brandWidth,
+  }
+}
+
+function truncateCanvasText(
+  text: string,
+  maxWidth: number,
+  measure: (s: string) => number,
+): string {
+  if (!text || measure(text) <= maxWidth) return text
+  const glyphs = Array.from(text)
+  let out = ''
+  for (const ch of glyphs) {
+    if (measure(`${out}${ch}…`) > maxWidth) break
+    out += ch
+  }
+  return out ? `${out}…` : '…'
+}
+
+function drawCoverCropped(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  scaleFactor = 1.08,
+) {
+  const iw = img.naturalWidth || img.width || 1
+  const ih = img.naturalHeight || img.height || 1
+  const coverScale = Math.max(w / iw, h / ih) * scaleFactor
+  const dw = iw * coverScale
+  const dh = ih * coverScale
+  const dx = x + (w - dw) / 2
+  const dy = y + (h - dh) / 2
+  ctx.drawImage(img, dx, dy, dw, dh)
+}
+
+/**
+ * Draws a precomputed Month Calendar export layout onto a Canvas 2D context.
+ * Uses strictly rectangular outer bounds (`outerRadius = 0`) filled opaquely edge-to-edge
+ * so social platforms converting PNG to JPG/WEBP never show white corner artifacts.
+ */
+export function drawMonthCalendarLayoutToContext(
+  ctx: CanvasRenderingContext2D,
+  plan: MonthCalendarExportLayout,
+  covers: ReadonlyMap<string, HTMLImageElement | null> | Record<string, HTMLImageElement | null>,
+): void {
+  const { palette } = plan
+  const getCover = (date: string): HTMLImageElement | null =>
+    typeof (covers as ReadonlyMap<string, HTMLImageElement | null>).get === 'function'
+      ? ((covers as ReadonlyMap<string, HTMLImageElement | null>).get(date) ?? null)
+      : ((covers as Record<string, HTMLImageElement | null>)[date] ?? null)
+
+  ctx.save()
+
+  // 1) Sharp rectangular opaque background (no outer rounding or transparent pixels)
+  ctx.fillStyle = palette.surfaceContainerLow
+  ctx.fillRect(0, 0, plan.width, plan.height)
+
+  const glow = ctx.createRadialGradient(
+    plan.width * 0.9,
+    plan.height * 0.04,
+    8,
+    plan.width * 0.9,
+    plan.height * 0.04,
+    Math.max(plan.width, plan.height) * 0.68,
+  )
+  glow.addColorStop(0, palette.primaryContainer + (plan.mode === 'dark' ? '44' : '66'))
+  glow.addColorStop(0.55, palette.primaryContainer + (plan.mode === 'dark' ? '14' : '1f'))
+  glow.addColorStop(1, palette.primaryContainer + '00')
+  ctx.fillStyle = glow
+  ctx.fillRect(0, 0, plan.width, plan.height)
+
+  // 2) Clean month & year heading (zero navigation or download buttons)
+  const titleMidY = plan.titleY + 16
+  setCanvasFont(ctx, plan.titleFont, plan.titleLetterSpacing)
+  ctx.fillStyle = palette.onSurface
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(plan.monthTitle, plan.padX, titleMidY)
+  const monthTextW = ctx.measureText(plan.monthTitle).width
+
+  setCanvasFont(ctx, plan.yearFont, 0)
+  ctx.fillStyle = palette.onSurfaceVariant
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(plan.yearText, plan.padX + monthTextW + 10, titleMidY + 2)
+
+  // 3) 7 weekday headers
+  setCanvasFont(ctx, plan.weekdayFont, 0.7)
+  ctx.fillStyle = palette.onSurfaceVariant
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  for (let col = 0; col < plan.weekdays.length; col++) {
+    const cx = plan.gridX + col * (plan.cellWidth + plan.cellGap) + plan.cellWidth / 2
+    ctx.fillText(plan.weekdays[col], cx, plan.weekdayY + 12)
+  }
+
+  // 4) Open day cells (covers, custom icons, custom day accents)
+  for (const cell of plan.cells) {
+    const coverImg = getCover(cell.date)
+    const cellPalette = cell.accentColor ? generateTonalSpotPalette(cell.accentColor, plan.mode) : null
+
+    if (coverImg) {
+      ctx.save()
+      roundedRect(ctx, cell.x, cell.y, cell.width, cell.height, plan.cellRadius)
+      ctx.clip()
+
+      ctx.fillStyle = '#101820'
+      ctx.fillRect(cell.x, cell.y, cell.width, cell.height)
+
+      try {
+        if ('filter' in ctx) ctx.filter = 'blur(2px) saturate(1.06)'
+        drawCoverCropped(ctx, coverImg, cell.x, cell.y, cell.width, cell.height, 1.1)
+      } finally {
+        if ('filter' in ctx) ctx.filter = 'none'
+      }
+
+      const scrim = ctx.createLinearGradient(cell.x, cell.y, cell.x + cell.width * 0.65, cell.y + cell.height)
+      scrim.addColorStop(0, 'rgba(8, 14, 20, 0.46)')
+      scrim.addColorStop(1, 'rgba(8, 14, 20, 0.68)')
+      ctx.fillStyle = scrim
+      ctx.fillRect(cell.x, cell.y, cell.width, cell.height)
+      ctx.restore()
+
+      roundedRect(ctx, cell.x + 0.5, cell.y + 0.5, cell.width - 1, cell.height - 1, plan.cellRadius - 0.5)
+      ctx.lineWidth = 1
+      ctx.strokeStyle = cell.accentColor ?? 'rgba(255, 255, 255, 0.22)'
+      ctx.stroke()
+
+      ctx.save()
+      setCanvasFont(ctx, cell.isCustomIcon ? `400 25px ${FONT_BODY}` : `700 18px ${FONT_BODY}`, 0)
+      ctx.fillStyle = '#ffffff'
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'top'
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.6)'
+      ctx.shadowBlur = 4
+      ctx.shadowOffsetY = 1
+      ctx.fillText(cell.mark, cell.x + 11, cell.y + 10)
+      ctx.restore()
+    } else {
+      roundedRect(ctx, cell.x, cell.y, cell.width, cell.height, plan.cellRadius)
+      ctx.fillStyle = cellPalette
+        ? cellPalette.primaryContainer
+        : plan.mode === 'dark'
+          ? palette.surfaceContainer
+          : palette.surfaceContainerLowest
+      ctx.fill()
+
+      roundedRect(ctx, cell.x + 0.5, cell.y + 0.5, cell.width - 1, cell.height - 1, plan.cellRadius - 0.5)
+      ctx.lineWidth = 1
+      ctx.strokeStyle = cellPalette ? cellPalette.outline : palette.outlineVariant
+      ctx.stroke()
+
+      setCanvasFont(ctx, cell.isCustomIcon ? `400 25px ${FONT_BODY}` : `700 18px ${FONT_BODY}`, 0)
+      ctx.fillStyle = cellPalette ? cellPalette.onPrimaryContainer : palette.onSurface
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'top'
+      ctx.fillText(cell.mark, cell.x + 11, cell.y + 10)
+    }
+  }
+
+  // 5) Footer divider + nickname (bottom-left) + hartov.ru/trackadvent in heading font (bottom-right)
+  ctx.strokeStyle = palette.outlineVariant
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(plan.padX, plan.footerY + 0.5)
+  ctx.lineTo(plan.padX + plan.contentWidth, plan.footerY + 0.5)
+  ctx.stroke()
+
+  const footerMidY = plan.footerY + 12 + (plan.footerHeight - 12) / 2
+
+  if (plan.nickname) {
+    setCanvasFont(ctx, plan.nicknameFont, 0)
+    const displayNick = truncateCanvasText(plan.nickname, plan.nicknameMaxWidth, (s) => ctx.measureText(s).width)
+    ctx.fillStyle = palette.onSurface
+    ctx.textAlign = 'left'
+    ctx.textBaseline = 'middle'
+    ctx.fillText(displayNick, plan.padX, footerMidY)
+  }
+
+  setCanvasFont(ctx, plan.brandFont, plan.brandLetterSpacing)
+  ctx.fillStyle = palette.primary
+  ctx.textAlign = 'right'
+  ctx.textBaseline = 'middle'
+  ctx.fillText(plan.brandText, plan.padX + plan.contentWidth, footerMidY)
+
+  // Sharp 2px outer rectangular frame matching calendar contour (zero rounded cutout)
+  ctx.lineWidth = 2
+  ctx.strokeStyle = palette.outlineVariant
+  ctx.strokeRect(1, 1, plan.width - 2, plan.height - 2)
+
+  ctx.restore()
+}
+
+/** Renders a standalone completed-month calendar PNG blob (no outer border-radius). */
+export async function renderMonthCalendarPngBlob(data: MonthCalendarExportData): Promise<Blob> {
+  await ensureExportFontsLoaded()
+
+  const probe = document.createElement('canvas')
+  const probeCtx = probe.getContext('2d')
+  if (!probeCtx) throw new Error('Браузер не поддерживает Canvas 2D для экспорта PNG')
+
+  const plan = layoutMonthCalendarExport(data, createCanvasMeasurer(probeCtx))
+
+  const loaded = await Promise.all(
+    plan.cells.map(async (cell) => [cell.date, await loadExportCover(cell.coverUrl)] as const),
+  )
+  const coverMap = new Map<string, HTMLImageElement | null>(loaded)
+
+  const scale = computeSafeScale(plan.width, plan.height)
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(plan.width * scale)
+  canvas.height = Math.round(plan.height * scale)
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Браузер не поддерживает Canvas 2D для экспорта PNG')
+
+  ctx.scale(scale, scale)
+  drawMonthCalendarLayoutToContext(ctx, plan, coverMap)
+
+  return await canvasToPngBlob(canvas)
+}
+
+export async function downloadMonthCalendarPng(data: MonthCalendarExportData, filename?: string): Promise<void> {
+  const blob = await renderMonthCalendarPngBlob(data)
+  const yyyy = data.month.getFullYear()
+  const mm = pad(data.month.getMonth() + 1)
+  const nick = data.nickname?.trim()
+  const suffix = nick ? `-${safeFilenameSlug(nick)}` : ''
+  triggerBlobDownload(blob, filename ?? `trackadvent-${yyyy}-${mm}${suffix}.png`)
 }

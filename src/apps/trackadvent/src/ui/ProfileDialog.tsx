@@ -200,11 +200,12 @@ export function ProfileDialog({
     const entryLinks = resolveOutboundEntryLinks(t, viewerPreferred)
     const primaryProviderMeta = getProviderMeta(entryLinks.primary.provider)
     const hasAdditionalLinks = entryLinks.additional.length > 0
+    const showEntryLinks = hasAdditionalLinks || entryLinks.primary.provider !== 'yandex_music'
     const hasTracklist = isAlbum && Array.isArray(t.album_tracks) && t.album_tracks.length > 0
     const tracklistOpen = Boolean(expandedAlbums[t.id])
 
     return (
-      <li key={t.id} className={['track', isAlbum && 'is-album'].filter(Boolean).join(' ')}>
+      <li key={t.id} className={['track', isAlbum && 'is-album', showEntryLinks && 'has-links'].filter(Boolean).join(' ')}>
         {t.cover_url ? (
           <button
             type="button"
@@ -261,29 +262,6 @@ export function ProfileDialog({
             </span>
           </a>
           <small className="entry-meta">{metaParts.join(' · ')}</small>
-          {(hasAdditionalLinks || entryLinks.primary.provider !== 'yandex_music') && (
-            <div className="entry-links-row" aria-label="Ссылки на музыкальные платформы">
-              <span className={`platform-origin-label ${primaryProviderMeta.badgeClass}`}>
-                {primaryProviderMeta.shortLabel}
-              </span>
-              {entryLinks.additional.map((link) => {
-                const pm = getProviderMeta(link.provider)
-                return (
-                  <a
-                    key={link.url}
-                    className={`platform-link-pill ${pm.badgeClass}`}
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={`Открыть в ${pm.label}`}
-                  >
-                    <span>{pm.shortLabel}</span>
-                    <IconExternal size={10} />
-                  </a>
-                )
-              })}
-            </div>
-          )}
         </div>
 
         <span className="track-actions">
@@ -313,6 +291,30 @@ export function ProfileDialog({
             </button>
           )}
         </span>
+
+        {showEntryLinks && (
+          <div className="entry-links-row" aria-label="Ссылки на музыкальные платформы">
+            <span className={`platform-origin-label ${primaryProviderMeta.badgeClass}`}>
+              {primaryProviderMeta.shortLabel}
+            </span>
+            {entryLinks.additional.map((link) => {
+              const pm = getProviderMeta(link.provider)
+              return (
+                <a
+                  key={link.url}
+                  className={`platform-link-pill ${pm.badgeClass}`}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  title={`Открыть в ${pm.label}`}
+                >
+                  <span>{pm.shortLabel}</span>
+                  <IconExternal size={10} />
+                </a>
+              )
+            })}
+          </div>
+        )}
 
         {hasTracklist && (
           <Expandable open={tracklistOpen} className="track-expand-row" innerClassName="track-expand-inner">
