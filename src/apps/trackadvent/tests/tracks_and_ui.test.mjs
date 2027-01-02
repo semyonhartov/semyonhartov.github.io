@@ -1323,6 +1323,9 @@ test('TrackAdvent theme pool SQL file lives in sql/ (no supabase/ dir) and forma
   const sqlPath = new URL('./sql/202701020001_trackadvent_themes_pool.sql', repoRoot)
   assert.equal(existsSync(sqlPath), true, 'theme pool SQL file exists in sql/')
   const sql = readFileSync(sqlPath, 'utf8')
+  assert.match(sql, /add column if not exists is_manual boolean not null default false/i, 'SQL adds explicit daily_days.is_manual column')
+  assert.match(sql, /is_manual\s*=\s*true/i, 'admin_save_day marks manually saved days as is_manual = true')
+  assert.match(sql, /is_manual\s*=\s*false/i, 'admin_fill_dates marks auto-generated days as is_manual = false')
 
   const seedSection = sql.match(/with seed_themes\(title,\s*description\) as \(\s*values([\s\S]*?)\),\s*updated_existing/i)?.[1] ?? ''
   const tuples = [...seedSection.matchAll(/\(\s*'([^']+)'\s*,\s*'([^']+)'\s*\)/g)]
