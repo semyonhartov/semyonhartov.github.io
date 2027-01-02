@@ -94,10 +94,10 @@ export function AdminThemes({
     setMonthError('')
     const firstDay = monthStart(targetMonth)
     const lastDay = monthEnd(targetMonth)
-    const [daysRes, tracksRes] = await Promise.all([
+    const [fullDaysRes, tracksRes] = await Promise.all([
       supabase
         .from('daily_days')
-        .select('day_date, theme_id, theme_title, theme_description, special_icon, accent_color')
+        .select('day_date, theme_id, theme_title, theme_description, special_icon, accent_color, is_manual')
         .gte('day_date', firstDay)
         .lte('day_date', lastDay),
       supabase
@@ -106,6 +106,13 @@ export function AdminThemes({
         .gte('day_date', firstDay)
         .lte('day_date', lastDay),
     ])
+    const daysRes = fullDaysRes.error
+      ? await supabase
+          .from('daily_days')
+          .select('day_date, theme_id, theme_title, theme_description, special_icon, accent_color')
+          .gte('day_date', firstDay)
+          .lte('day_date', lastDay)
+      : fullDaysRes
     if (daysRes.error) {
       setMonthError(`Не удалось проверить расписание месяца: ${daysRes.error.message}`)
       setMonthDays([])

@@ -99,8 +99,27 @@ where not exists (
       = lower(regexp_replace(btrim(s.title), '^[«"]|[»"]$', '', 'g'))
 );
 
--- 2) Ручное сохранение дня: если администратор меняет заголовок или описание относительно темы из пула,
---    сбрасываем `theme_id` в NULL, чтобы массовое обновление месяца гарантированно игнорировало ручные дни.
+-- 2) Явный флаг ручной настройки дня `daily_days.is_manual`:
+--    отделяет вручную отредактированные дни от сгенерированных дней, у которых старая тема
+--    была удалена из пула (`ON DELETE SET NULL` -> `theme_id IS NULL`).
+alter table public.daily_days
+  add column if not exists is_manual boolean not null default false;
+
+update public.daily_days d
+set is_manual = true
+where d.special_icon is not null
+   or d.accent_color is not null
+   or (
+     d.theme_id is not null
+     and exists (
+       select 1 from public.themes t
+       where t.id = d.theme_id
+         and lower(regexp_replace(btrim(t.title), '^[«"]|[»"]$', '', 'g'))
+             <> lower(regexp_replace(btrim(d.theme_title), '^[«"]|[»"]$', '', 'g'))
+     )
+   );
+
+-- Ручное сохранение дня: всегда помечает день как `is_manual = true`, чтобы массовое обновление месяца его не затирало.
 create or replace function public.admin_save_day(
   p_day_date date,
   p_title text,
@@ -141,14 +160,15 @@ begin
     end if;
   end if;
 
-  insert into public.daily_days(day_date, theme_id, theme_title, theme_description, special_icon, accent_color)
-  values (p_day_date, v_next_theme_id, v_title, v_desc, v_icon, lower(v_color))
+  insert into public.daily_days(day_date, theme_id, theme_title, theme_description, special_icon, accent_color, is_manual)
+  values (p_day_date, v_next_theme_id, v_title, v_desc, v_icon, lower(v_color), true)
   on conflict (day_date) do update set
     theme_id = excluded.theme_id,
     theme_title = excluded.theme_title,
     theme_description = excluded.theme_description,
     special_icon = excluded.special_icon,
-    accent_color = excluded.accent_color;
+    accent_color = excluded.accent_color,
+    is_manual = true;
 end $$;
 grant execute on function public.admin_save_day(date, text, text, text, text) to authenticated;
 
@@ -225,8 +245,8 @@ begin
     end if;
     if not found then raise exception 'No active themes'; end if;
 
-    insert into public.daily_days(day_date, theme_id, theme_title, theme_description)
-    values (d, t.id, t.title, t.description)
+    insert into public.daily_days(day_date, theme_id, theme_title, theme_description, is_manual)
+    values (d, t.id, t.title, t.description, false)
     on conflict (day_date) do nothing;
     previous_id := t.id;
   end loop;
@@ -296,12 +316,13 @@ begin
     end if;
     if not found then raise exception 'No active themes'; end if;
 
-    insert into public.daily_days(day_date, theme_id, theme_title, theme_description)
-    values (d, t.id, t.title, t.description)
+    insert into public.daily_days(day_date, theme_id, theme_title, theme_description, is_manual)
+    values (d, t.id, t.title, t.description, false)
     on conflict (day_date) do update set
       theme_id = excluded.theme_id,
       theme_title = excluded.theme_title,
-      theme_description = excluded.theme_description;
+      theme_description = excluded.theme_description,
+      is_manual = false;
   end loop;
 end $$;
 grant execute on function public.admin_fill_dates(date[]) to authenticated;
